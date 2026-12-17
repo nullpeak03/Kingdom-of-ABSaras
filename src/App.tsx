@@ -22,6 +22,7 @@ import {
   applyStoryConquestModifiers,
   autoResolveBattle,
   buildBattleConfig,
+  completeBounty,
   countConqueredRivals,
   demandTribute,
   getDiplomacyCosts,
@@ -1023,6 +1024,29 @@ export default function App() {
     });
   }, []);
 
+  const handleCompleteBounty = useCallback((bountyId: string) => {
+    audioRef.current?.unlock();
+    setSave((prev) => {
+      const res = completeBounty(prev.conquest, bountyId);
+      if (!res.success) return prev;
+      const next: SaveData = {
+        ...prev,
+        conquest: res.next,
+        codex: withChronicleEntry(
+          prev.codex,
+          'conquest',
+          `Cycle ${prev.conquest.cycle} · Turn ${prev.conquest.turn}`,
+          'Royal Bounty Claimed',
+          `Completed skirmish bounty, claiming +${res.gold} Gold, +${res.iron} Iron, and +${res.recruits.qty} ${UNITS[res.recruits.unit as UnitClass].name}.`,
+        ),
+      };
+      audioRef.current?.victory();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
   const handleSabotage = useCallback((kingdomId: KingdomId) => {
     audioRef.current?.unlock();
     setSave((prev) => {
@@ -1489,6 +1513,7 @@ export default function App() {
           onEndTurn={handleEndTurn}
           onStartBattle={handleStartBattle}
           onAutoResolve={handleAutoResolve}
+          onCompleteBounty={handleCompleteBounty}
           onOpenCodex={openCodex}
           onOpenSkills={() => openSkills(false)}
           skillPoints={skillPoints}

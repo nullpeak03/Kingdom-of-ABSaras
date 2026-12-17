@@ -6,6 +6,7 @@ import {
   buildInitialKingdoms,
   cloneArmy,
   createInitialConquestState,
+  generateCycleBounties,
   rollRegionWeather,
 } from './conquestData';
 import type {
@@ -272,6 +273,11 @@ function sanitizeConquest(raw: unknown, fallbackUnlocked: boolean): ConquestStat
     army,
     upgrades,
     kingdoms,
+    bounties: Array.isArray(c.bounties) && c.bounties.length > 0 ? c.bounties : generateCycleBounties(cycle),
+    activeDecree:
+      c.activeDecree && ['monopoly', 'conscription', 'truce_edict', 'smithy'].includes(c.activeDecree as string)
+        ? (c.activeDecree as any)
+        : null,
     totalBattlesWon:
       typeof c.totalBattlesWon === 'number' && Number.isFinite(c.totalBattlesWon)
         ? Math.max(0, Math.floor(c.totalBattlesWon))

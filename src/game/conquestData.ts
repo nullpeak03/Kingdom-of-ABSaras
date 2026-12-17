@@ -2,6 +2,7 @@ import type {
   ArmyCounts,
   BattleConfig,
   BattleOutcome,
+  ConquestBounty,
   ConquestState,
   KingdomDef,
   KingdomId,
@@ -584,6 +585,107 @@ export function buildInitialKingdoms(cycle: number, turn = 1): Record<KingdomId,
   return result;
 }
 
+export function generateCycleBounties(cycle: number): ConquestBounty[] {
+  const templates: Array<{
+    title: string;
+    desc: string;
+    kingdomId: KingdomId;
+    unit: UnitClass;
+    count: number;
+    gold: number;
+    iron: number;
+    recruits: { unit: UnitClass; qty: number };
+  }> = [
+    {
+      title: 'Scout Caravan Ambush',
+      desc: 'Yazd outriders are escorting stolen grain carts along the canyon pass.',
+      kingdomId: 'yazd',
+      unit: 'cavalry',
+      count: 2,
+      gold: 140,
+      iron: 20,
+      recruits: { unit: 'swordsman', qty: 2 },
+    },
+    {
+      title: 'Smuggler Skirmish at Hormuz',
+      desc: 'Corsairs are landing contraband arms near the rocky tidal caves.',
+      kingdomId: 'hormuz',
+      unit: 'swordsman',
+      count: 3,
+      gold: 120,
+      iron: 15,
+      recruits: { unit: 'archer', qty: 2 },
+    },
+    {
+      title: 'Mountain Pass Patrol',
+      desc: 'Alamut mountaineers are holding the narrow switchback trails.',
+      kingdomId: 'alamut',
+      unit: 'archer',
+      count: 3,
+      gold: 160,
+      iron: 25,
+      recruits: { unit: 'shieldbearer', qty: 1 },
+    },
+    {
+      title: 'Escarpment Foundry Saboteurs',
+      desc: 'Kerman sappers are attempting to mine the copper ridge tunnels.',
+      kingdomId: 'kerman',
+      unit: 'shieldbearer',
+      count: 2,
+      gold: 180,
+      iron: 35,
+      recruits: { unit: 'swordsman', qty: 3 },
+    },
+  ];
+
+  return templates.slice(0, 3).map((t, idx) => ({
+    id: `bounty_${cycle}_${idx + 1}`,
+    title: t.title,
+    description: t.desc,
+    kingdomId: t.kingdomId,
+    targetUnit: t.unit,
+    targetCount: t.count,
+    rewardGold: Math.round(t.gold * (1 + (cycle - 1) * 0.2)),
+    rewardIron: Math.round(t.iron * (1 + (cycle - 1) * 0.2)),
+    rewardRecruits: t.recruits,
+    completed: false,
+  }));
+}
+
+export function completeBounty(
+  state: ConquestState,
+  bountyId: string,
+): { next: ConquestState; success: boolean; gold: number; iron: number; recruits: { unit: UnitClass; qty: number } } {
+  const bounties = state.bounties ?? [];
+  const idx = bounties.findIndex((b) => b.id === bountyId);
+  if (idx < 0 || bounties[idx].completed) {
+    return { next: state, success: false, gold: 0, iron: 0, recruits: { unit: 'swordsman', qty: 0 } };
+  }
+  const b = bounties[idx];
+  const nextBounties = [...bounties];
+  nextBounties[idx] = { ...b, completed: true };
+
+  const army = cloneArmy(state.army);
+  army[b.rewardRecruits.unit] += b.rewardRecruits.qty;
+
+  const nextState: ConquestState = {
+    ...state,
+    gold: state.gold + b.rewardGold,
+    iron: state.iron + b.rewardIron,
+    army,
+    bounties: nextBounties,
+    lastTurnEvent: `Completed bounty "${b.title}": Claimed +${b.rewardGold} Gold, +${b.rewardIron} Iron, and +${b.rewardRecruits.qty} ${UNITS[b.rewardRecruits.unit].name}.`,
+  };
+
+  return {
+    next: nextState,
+    success: true,
+    gold: b.rewardGold,
+    iron: b.rewardIron,
+    recruits: b.rewardRecruits,
+  };
+}
+
 export function createInitialConquestState(unlocked = false, relicBonusGold = 0): ConquestState {
   return {
     unlocked,
@@ -608,6 +710,8 @@ export function createInitialConquestState(unlocked = false, relicBonusGold = 0)
       treasury: 1,
     },
     kingdoms: buildInitialKingdoms(1, 1),
+    bounties: generateCycleBounties(1),
+    activeDecree: null,
     totalBattlesWon: 0,
     totalBattlesLost: 0,
     lastTurnEvent: null,
@@ -1066,6 +1170,12 @@ export function advanceConquestTurn(state: ConquestState): ConquestState {
     }
   }
 
+  const allBountiesDone = (state.bounties ?? []).every((b) => b.completed);
+  const nextBounties =
+    allBountiesDone || nextTurn % 3 === 0
+      ? generateCycleBounties(state.cycle)
+      : (state.bounties ?? generateCycleBounties(state.cycle));
+
   return {
     ...state,
     turn: nextTurn,
@@ -1073,6 +1183,7 @@ export function advanceConquestTurn(state: ConquestState): ConquestState {
     iron,
     morale,
     kingdoms: nextKingdoms,
+    bounties: nextBounties,
     lastTurnEvent: events.join(' '),
   };
 }
@@ -1088,6 +1199,7 @@ export function startNextEmpireCycle(state: ConquestState): ConquestState {
     morale: Math.min(100, Math.max(82, state.morale + 10)),
     lastFeastTurn: 0,
     kingdoms: buildInitialKingdoms(nextCycle, 1),
+    bounties: generateCycleBounties(nextCycle),
     lastTurnEvent: `Empire Cycle ${nextCycle} begins! A stronger rival coalition has risen across the realm (+350 Gold, +100 Iron).`,
   };
 }

@@ -102,6 +102,30 @@ export interface KingdomRuntimeState {
   weather: WeatherKind;
 }
 
+export interface ConquestBounty {
+  id: string;
+  title: string;
+  description: string;
+  kingdomId: KingdomId;
+  targetUnit: UnitClass;
+  targetCount: number;
+  rewardGold: number;
+  rewardIron: number;
+  rewardRecruits: { unit: UnitClass; qty: number };
+  completed: boolean;
+}
+
+export type DecreeId = 'monopoly' | 'conscription' | 'truce_edict' | 'smithy';
+
+export interface DecreeDef {
+  id: DecreeId;
+  name: string;
+  effectLabel: string;
+  description: string;
+  costGold: number;
+  costIron: number;
+}
+
 export interface ConquestState {
   unlocked: boolean;
   hasSeenIntro: boolean;
@@ -116,6 +140,8 @@ export interface ConquestState {
   army: ArmyCounts;
   upgrades: UpgradeLevels;
   kingdoms: Record<KingdomId, KingdomRuntimeState>;
+  bounties: ConquestBounty[];
+  activeDecree: DecreeId | null;
   totalBattlesWon: number;
   totalBattlesLost: number;
   lastTurnEvent: string | null;
