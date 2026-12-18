@@ -15,7 +15,12 @@ export type KingdomId =
   | 'hormuz'
   | 'kerman'
   | 'samarkand'
-  | 'ctesiphon';
+  | 'ctesiphon'
+  | 'bam'
+  | 'shiraz'
+  | 'merv'
+  | 'bukhara'
+  | 'persepolis';
 
 export type KingdomOwner = 'player' | 'enemy';
 
@@ -60,7 +65,16 @@ export type WeatherKind =
   | 'wind_east'
   | 'wind_west';
 
-export type TerrainKind = 'oasis' | 'coast' | 'mountain' | 'foundry' | 'steppe' | 'imperial';
+export type TerrainKind =
+  | 'oasis'
+  | 'coast'
+  | 'mountain'
+  | 'foundry'
+  | 'steppe'
+  | 'imperial'
+  | 'desert_ruin'
+  | 'garden'
+  | 'snow';
 
 export interface KingdomDef {
   id: KingdomId;
@@ -170,6 +184,10 @@ export interface BattleConfig {
   playerStartMorale: number;
   enemyStartMorale: number;
   sabotaged: boolean;
+  cityDefense?: number;
+  cityWallCount?: number;
+  cityTowerCount?: number;
+  medicBonusPct?: number;
 }
 
 export interface BattleHudSnapshot {

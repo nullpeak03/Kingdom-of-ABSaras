@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   BookOpen,
+  Building2,
   Castle,
   CloudRain,
   Coins,
@@ -9,7 +10,9 @@ import {
   Hammer,
   Handshake,
   Lock,
+  RotateCcw,
   Scale,
+  ScrollText,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -20,10 +23,10 @@ import {
   VolumeX,
   Wind,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { ART_ASSETS } from '../game/assets';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { KINGDOM_CODEX_LORE, TERRAIN_LABELS, WEATHER_INFO } from '../game/codexData';
 import {
+  DECREES,
   FEAST_GOLD_COST,
   KINGDOMS,
   KINGDOM_ORDER,
@@ -51,6 +54,7 @@ import {
 import type {
   BattleOutcome,
   ConquestState,
+  DecreeId,
   KingdomId,
   UnitClass,
   UpgradeKey,
@@ -58,9 +62,11 @@ import type {
 } from '../game/conquestTypes';
 import { getAlignmentTitle, getAlignmentToneClass } from '../game/dialogueData';
 import { RELIC_MORALE_BONUS_PCT } from '../game/relics';
+import type { QuestTargetMode, RoyalQuestStatus } from '../game/quests';
 import type { StoryState } from '../game/types';
-import { PaintedBackdrop } from './PaintedBackdrop';
+import { ConquestMap3D } from '../game/voxel/conquestMap3d';
 import type { CodexTab } from './RoyalCodexModal';
+import { RoyalQuestTracker } from './RoyalQuestTracker';
 
 interface ConquestMapProps {
   conquest: ConquestState;
@@ -68,11 +74,24 @@ interface ConquestMapProps {
   relicCount: number;
   muted: boolean;
   lastOutcome: BattleOutcome | null;
+  empireSupplyBonus?: number;
+  empireAtkBonusPct?: number;
+  empireHpBonusPct?: number;
+  empireMedicBonusPct?: number;
+  hasCityStables?: boolean;
+  hasCitySiegeWorkshop?: boolean;
+  tradeRouteCount?: number;
+  tradeGoldPerTurn?: number;
+  quests?: RoyalQuestStatus[];
+  onClaimQuest?: (questId: string) => void;
+  onJumpQuest?: (mode: QuestTargetMode) => void;
   onDismissOutcome: () => void;
   onRecruit: (unit: UnitClass, qty: number) => void;
   onDismissUnit: (unit: UnitClass) => void;
   onUpgrade: (key: UpgradeKey) => void;
   onHoldFeast: () => void;
+  onEnactDecree: (decreeId: DecreeId) => void;
+  onOpenCityBuilder: (kingdomId: KingdomId) => void;
   onSabotage: (kingdomId: KingdomId) => void;
   onSignTruce: (kingdomId: KingdomId) => void;
   onDemandTribute: (kingdomId: KingdomId) => void;
@@ -87,16 +106,6 @@ interface ConquestMapProps {
   onToggleMute: () => void;
   onMainMenu: () => void;
 }
-
-const NODE_POS_CLASS: Record<KingdomId, string> = {
-  absaras: 'left-[22%] top-[48%]',
-  yazd: 'left-[48%] top-[46%]',
-  hormuz: 'left-[47%] top-[67%]',
-  alamut: 'left-[32%] top-[29%]',
-  kerman: 'left-[69%] top-[46%]',
-  samarkand: 'left-[61%] top-[20%]',
-  ctesiphon: 'left-[84%] top-[25%]',
-};
 
 function computeOddsLabel(ratio: number): { label: string; color: string } {
   if (ratio >= 1.25) return { label: 'Favorable', color: 'text-[#62E2DA]' };
@@ -124,22 +133,7 @@ function WeatherGlyph({ weather }: { weather: WeatherKind }) {
   return <Wind className="h-3.5 w-3.5 shrink-0 text-[#DFD1BF]" />;
 }
 
-function getUniqueEdges(): Array<[KingdomId, KingdomId]> {
-  const seen = new Set<string>();
-  const edges: Array<[KingdomId, KingdomId]> = [];
-  for (const id of KINGDOM_ORDER) {
-    for (const neighbor of KINGDOMS[id].neighbors) {
-      const key = id < neighbor ? `${id}-${neighbor}` : `${neighbor}-${id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        edges.push([id, neighbor]);
-      }
-    }
-  }
-  return edges;
-}
 
-const MAP_EDGES = getUniqueEdges();
 
 function BattleResultModal({
   outcome,
@@ -275,7 +269,7 @@ function BattleResultModal({
               </tbody>
             </table>
             <p className="mt-2 text-[11px] text-[#8F7B67]">
-              Field medics restore 35% of fallen soldiers after each battle.
+              Field medics restore fallen soldiers after each battle (35% base plus city Clinic bonuses).
             </p>
           </div>
         )}
@@ -300,11 +294,24 @@ export function ConquestMap({
   relicCount,
   muted,
   lastOutcome,
+  empireSupplyBonus = 0,
+  empireAtkBonusPct = 0,
+  empireHpBonusPct = 0,
+  empireMedicBonusPct = 0,
+  hasCityStables = false,
+  hasCitySiegeWorkshop = false,
+  tradeRouteCount = 0,
+  tradeGoldPerTurn = 0,
+  quests = [],
+  onClaimQuest,
+  onJumpQuest,
   onDismissOutcome,
   onRecruit,
   onDismissUnit,
   onUpgrade,
   onHoldFeast,
+  onEnactDecree,
+  onOpenCityBuilder,
   onSabotage,
   onSignTruce,
   onDemandTribute,
@@ -323,17 +330,52 @@ export function ConquestMap({
     const firstTarget = RIVAL_KINGDOMS.find((id) => isKingdomAttackable(id, conquest));
     return firstTarget ?? 'yazd';
   });
-  const [tab, setTab] = useState<'kingdom' | 'army' | 'bounties'>('kingdom');
+  const [tab, setTab] = useState<'kingdom' | 'army' | 'bounties' | 'decrees'>('kingdom');
+  const mapHostRef = useRef<HTMLDivElement | null>(null);
+  const labelCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const map3dRef = useRef<ConquestMap3D | null>(null);
+  const [map3dReady, setMap3dReady] = useState(true);
+
+  const selectKingdom = (id: KingdomId, fly = true) => {
+    setSelectedId(id);
+    setTab('kingdom');
+    if (fly) {
+      map3dRef.current?.focusKingdom(id);
+    }
+  };
+
+  useEffect(() => {
+    const host = mapHostRef.current;
+    if (!host) return;
+    const map = new ConquestMap3D(host, labelCanvasRef.current, conquest, selectedId, (id) => {
+      setSelectedId(id);
+      setTab('kingdom');
+    });
+    map3dRef.current = map;
+    setMap3dReady(map.isReady());
+    return () => {
+      map.dispose();
+      map3dRef.current = null;
+    };
+    // Mount once for the ConquestMap session
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const conqueredCount = countConqueredRivals(conquest);
   const uncompletedBountiesCount = (conquest.bounties ?? []).filter((b) => !b.completed).length;
   const supplyUsed = usedSupply(conquest.army);
-  const supplyCap = maxSupply(conquest.upgrades);
+  const supplyCap = maxSupply(conquest.upgrades, empireSupplyBonus, conquest.activeDecree);
   const income = getTurnIncome(conquest);
   const upkeep = getArmyUpkeep(conquest.army);
   const moraleStatus = getMoraleStatus(conquest.morale);
-  const atkMult = getAttackMultiplier(conquest.upgrades, relicCount, conquest.morale);
-  const hpMult = getHpMultiplier(conquest.upgrades);
+  const atkMult = getAttackMultiplier(
+    conquest.upgrades,
+    relicCount,
+    conquest.morale,
+    empireAtkBonusPct,
+    conquest.activeDecree,
+  );
+  const hpMult = getHpMultiplier(conquest.upgrades, empireHpBonusPct);
   const relicBonusPct = relicCount * RELIC_MORALE_BONUS_PCT;
   const playerTotalUnits = totalUnits(conquest.army);
 
@@ -344,6 +386,10 @@ export function ConquestMap({
   const selectedWeather = WEATHER_INFO[selectedRuntime.weather];
   const diplomacyCosts = getDiplomacyCosts(story, selectedId);
   const tributeEligible = canDemandTribute(conquest, selectedId, relicCount, diplomacyCosts.tributePowerRatio);
+
+  useEffect(() => {
+    map3dRef.current?.syncState(conquest, selectedId, selectedRuntime.weather);
+  }, [conquest, selectedId, selectedRuntime.weather]);
 
   const odds = useMemo(() => {
     if (selectedOwned) return null;
@@ -522,169 +568,140 @@ export function ConquestMap({
 
       {/* Main Map + Single-Elevation Side Drawer */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
-        {/* Interactive War Map */}
-        <main className="relative flex min-h-0 flex-1 items-center justify-center bg-[#100B08] p-2 sm:p-4">
-          <div className="relative aspect-video max-h-full w-full max-w-full overflow-hidden rounded-[2px] border border-[#47362A] shadow-2xl">
-            <PaintedBackdrop
-              src={ART_ASSETS.conquestMap}
-              alt="Illustrated parchment war map of ABSaras and neighboring rival kingdoms"
-              fallbackClassName="bg-gradient-to-br from-[#3A2B1E] via-[#261B12] to-[#16100B]"
-              imageClassName="object-cover object-center"
-              scrimClassName="bg-gradient-to-t from-[#140F0C]/55 via-transparent to-[#140F0C]/30"
-            />
-
-            {/* Connecting Campaign Routes */}
-            <svg
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
+        {/* Interactive 3D Pixel-Voxel War Map */}
+        <main className="relative flex min-h-0 flex-1 bg-[#100B08]">
+          <div className="relative h-full w-full overflow-hidden">
+            <div ref={mapHostRef} className="absolute inset-0 h-full w-full" />
+            <canvas
+              ref={labelCanvasRef}
               className="pointer-events-none absolute inset-0 h-full w-full"
               aria-hidden="true"
-            >
-              {MAP_EDGES.map(([a, b]) => {
-                const ka = KINGDOMS[a];
-                const kb = KINGDOMS[b];
-                const oa = conquest.kingdoms[a].owner === 'player';
-                const ob = conquest.kingdoms[b].owner === 'player';
-                const stroke =
-                  oa && ob ? '#E9A045' : oa || ob ? '#F5ECE0' : 'rgba(203, 187, 167, 0.42)';
-                const dash = oa && ob ? undefined : oa || ob ? '1.8 1.2' : '1.1 1.6';
-                return (
-                  <line
-                    key={`${a}-${b}`}
-                    x1={ka.mapX}
-                    y1={ka.mapY}
-                    x2={kb.mapX}
-                    y2={kb.mapY}
-                    stroke={stroke}
-                    strokeWidth={oa && ob ? '0.65' : oa || ob ? '0.55' : '0.4'}
-                    strokeDasharray={dash}
-                  />
-                );
-              })}
-            </svg>
+            />
 
-            {/* Kingdom Fortress Nodes */}
-            {KINGDOM_ORDER.map((id) => {
-              const def = KINGDOMS[id];
-              const rt = conquest.kingdoms[id];
-              const isOwned = rt.owner === 'player';
-              const isCapital = id === 'absaras';
-              const attackable = isKingdomAttackable(id, conquest);
-              const raiding = !isOwned && rt.raidCountdown > 0;
-              const truce = !isOwned && rt.truceTurns > 0;
-              const unrest = isOwned && !isCapital && rt.unrestTurns > 0;
-              const selected = id === selectedId;
-
-              const statusText = isCapital
-                ? 'Capital'
-                : unrest
-                  ? 'Unrest'
-                  : isOwned
-                    ? 'Conquered'
-                    : raiding
-                      ? `Raiding (${rt.raidCountdown}t)`
-                      : truce
-                        ? `Truce (${rt.truceTurns}t)`
-                        : attackable
-                          ? 'Attackable'
-                          : 'Locked';
-
-              const crestTone = isCapital
-                ? 'border-[#F2C16B] bg-[#5C3A16]/95 text-[#F2C16B]'
-                : unrest
-                  ? 'border-[#F2C16B] bg-[#4A2A12]/95 text-[#F2C16B]'
-                  : isOwned
-                    ? 'border-[#D98A2B] bg-[#3B2614]/95 text-[#E9A045]'
-                    : raiding
-                      ? 'border-[#E66363] bg-[#5A1E1E]/95 text-[#FFD6D6]'
-                      : truce
-                        ? 'border-[#CBBBA7] bg-[#2E251F]/95 text-[#F5ECE0]'
-                        : attackable
-                          ? 'border-[#62E2DA] bg-[#193A3B]/95 text-[#E5FFFD]'
-                          : 'border-[#5B4536] bg-[#1F1712]/90 text-[#9B8773]';
-
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedId(id);
-                    setTab('kingdom');
-                  }}
-                  aria-label={`${def.name}, ${statusText}`}
-                  aria-pressed={selected}
-                  className={`group absolute -translate-x-1/2 -translate-y-1/2 flex min-h-11 min-w-11 flex-col items-center justify-center focus:outline-none ${NODE_POS_CLASS[id]}`}
-                >
-                  <span
-                    className={`flex h-9 w-9 items-center justify-center rounded-md border transition-transform duration-150 group-hover:scale-105 sm:h-10 sm:w-10 ${crestTone} ${
-                      selected ? 'ring-2 ring-[#F5ECE0] ring-offset-2 ring-offset-[#140F0C]' : ''
-                    }`}
-                  >
-                    {isCapital ? (
-                      <Crown className="h-4 w-4 sm:h-5 sm:w-5" />
-                    ) : isOwned ? (
-                      <Castle className="h-4 w-4" />
-                    ) : raiding ? (
-                      <AlertTriangle className="h-4 w-4" />
-                    ) : truce ? (
-                      <Handshake className="h-4 w-4" />
-                    ) : attackable ? (
-                      <Swords className="h-4 w-4" />
-                    ) : (
-                      <Lock className="h-3.5 w-3.5" />
-                    )}
-                  </span>
-                  <span className="mt-1 rounded-[2px] bg-[#140F0C]/88 px-1.5 py-0.5 text-center leading-tight">
-                    <span className="block font-display text-[10px] font-semibold text-[#F5ECE0] whitespace-nowrap sm:text-xs">
-                      {def.name}
-                    </span>
-                    <span
-                      className={`block text-[9px] font-medium whitespace-nowrap sm:text-[10px] ${
-                        raiding
-                          ? 'text-[#E66363]'
-                          : truce
-                            ? 'text-[#DFD1BF]'
-                            : unrest
-                              ? 'text-[#F2C16B]'
-                              : attackable
-                                ? 'text-[#62E2DA]'
-                                : isOwned
-                                  ? 'text-[#E9A045]'
-                                  : 'text-[#B9A58E]'
-                      }`}
-                    >
-                      {statusText}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-
-            {/* Raid Warning Strip (top-left) */}
-            {activeRaider && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedId(activeRaider);
-                  setTab('kingdom');
-                }}
-                className="absolute left-2.5 top-2.5 flex items-center gap-2 rounded-md border border-[#C93B3B] bg-[#2D1412]/95 px-3 py-1.5 text-xs text-[#F5ECE0] hover:border-[#E66363]"
-              >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#E66363]" />
-                <span>
-                  {KINGDOMS[activeRaider].name} raid in{' '}
-                  <strong className="font-mono tabular-nums">
-                    {conquest.kingdoms[activeRaider].raidCountdown}
-                  </strong>{' '}
-                  turn{conquest.kingdoms[activeRaider].raidCountdown === 1 ? '' : 's'}
-                </span>
-              </button>
+            {!map3dReady && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-[#3A2B1E] via-[#261B12] to-[#16100B] p-6">
+                <p className="font-display text-lg font-semibold text-[#F5ECE0]">
+                  Realms of ABSaras (Select a Citadel)
+                </p>
+                <div className="flex max-w-2xl flex-wrap justify-center gap-2">
+                  {KINGDOM_ORDER.map((id) => {
+                    const def = KINGDOMS[id];
+                    const owned = conquest.kingdoms[id].owner === 'player';
+                    const atk = isKingdomAttackable(id, conquest);
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => selectKingdom(id, false)}
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold ${
+                          id === selectedId
+                            ? 'border-[#F2C16B] bg-[#4A3118] text-[#F5ECE0]'
+                            : owned
+                              ? 'border-[#D98A2B]/80 bg-[#2E2014] text-[#E9A045]'
+                              : atk
+                                ? 'border-[#62E2DA]/80 bg-[#173031] text-[#E5FFFD]'
+                                : 'border-[#47362A] bg-[#1F1712] text-[#9B8773]'
+                        }`}
+                      >
+                        {id === 'absaras' ? (
+                          <Crown className="h-3.5 w-3.5" />
+                        ) : owned ? (
+                          <Castle className="h-3.5 w-3.5" />
+                        ) : atk ? (
+                          <Swords className="h-3.5 w-3.5" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5" />
+                        )}
+                        <span>{def.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
-            {/* Last Turn Event Strip (bottom-left, clear of bottom-right compass rose) */}
+            {/* Top-left Weather & Raid Warning Strip */}
+            <div className="pointer-events-none absolute left-3 top-3 flex flex-col items-start gap-2">
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-md border border-[#47362A] bg-[#140F0C]/92 px-3 py-1.5 text-xs text-[#F5ECE0]">
+                <WeatherGlyph weather={selectedRuntime.weather} />
+                <span className="font-medium whitespace-nowrap">{selectedWeather.label}</span>
+                <span className="text-[#5B4536]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-[#B9A58E] whitespace-nowrap">{selectedDef.name}</span>
+                {tradeRouteCount > 0 && (
+                  <>
+                    <span className="text-[#5B4536]" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#F2C16B] tabular-nums whitespace-nowrap">
+                      <Coins className="h-3 w-3" />
+                      {tradeRouteCount} caravan{tradeRouteCount === 1 ? '' : 's'} (+{tradeGoldPerTurn}g/t)
+                    </span>
+                  </>
+                )}
+              </div>
+              {activeRaider && (
+                <button
+                  type="button"
+                  onClick={() => selectKingdom(activeRaider)}
+                  className="pointer-events-auto flex items-center gap-2 rounded-md border border-[#C93B3B] bg-[#2D1412]/95 px-3 py-1.5 text-xs text-[#F5ECE0] hover:border-[#E66363]"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#E66363]" />
+                  <span>
+                    {KINGDOMS[activeRaider].name} raid in{' '}
+                    <strong className="font-mono tabular-nums">
+                      {conquest.kingdoms[activeRaider].raidCountdown}
+                    </strong>{' '}
+                    turn{conquest.kingdoms[activeRaider].raidCountdown === 1 ? '' : 's'}
+                  </span>
+                </button>
+              )}
+              {quests.length > 0 && onClaimQuest && onJumpQuest && (
+                <div className="pointer-events-auto">
+                  <RoyalQuestTracker
+                    quests={quests}
+                    currentMode="conquest"
+                    onClaim={onClaimQuest}
+                    onJump={onJumpQuest}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Top-right Quick Realm Actions */}
+            <div className="absolute right-3 top-3 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onOpenCityBuilder(selectedOwned ? selectedId : 'absaras')}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#2E8B8B]/90 bg-[#152829]/95 px-2.5 text-xs font-semibold text-[#62E2DA] transition-colors hover:border-[#62E2DA] whitespace-nowrap shrink-0"
+              >
+                <Building2 className="h-3.5 w-3.5" />
+                <span>Build {selectedOwned ? selectedDef.name.replace(/^.*\bof\s+/i, '') : 'ABSaras'}</span>
+              </button>
+              {map3dReady && (
+                <button
+                  type="button"
+                  onClick={() => map3dRef.current?.resetCamera()}
+                  title="Reset 3D map camera"
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-[#47362A] bg-[#140F0C]/92 px-2.5 text-xs font-medium text-[#DFD1BF] transition-colors hover:border-[#D98A2B] hover:text-[#F5ECE0] whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Reset View</span>
+                </button>
+              )}
+            </div>
+
+            {/* Last Turn Event Strip */}
             {conquest.lastTurnEvent && (
-              <div className="pointer-events-none absolute bottom-2.5 left-2.5 max-w-[70%] rounded-md border border-[#47362A] bg-[#140F0C]/90 px-3 py-1.5 text-[11px] leading-snug text-[#E5D8C7] sm:text-xs">
+              <div className="pointer-events-none absolute bottom-3 left-3 max-w-[66%] rounded-md border border-[#47362A] bg-[#140F0C]/92 px-3 py-1.5 text-[11px] leading-snug text-[#E5D8C7] sm:text-xs">
                 {conquest.lastTurnEvent}
+              </div>
+            )}
+
+            {map3dReady && (
+              <div className="pointer-events-none absolute bottom-3 right-3 hidden rounded-md border border-[#3A2B22] bg-[#140F0C]/88 px-2.5 py-1 text-[10px] text-[#B9A58E] lg:block">
+                Drag to orbit · Scroll to zoom · Click citadel
               </div>
             )}
           </div>
@@ -693,26 +710,26 @@ export function ConquestMap({
         {/* Right Command Drawer */}
         <aside className="flex max-h-[45%] w-full shrink-0 flex-col border-t border-[#47362A] bg-[#221914] sm:max-h-none sm:w-88 sm:border-l sm:border-t-0 lg:w-96">
           {/* Segmented Tabs */}
-          <div className="grid shrink-0 grid-cols-3 border-b border-[#47362A]" role="tablist">
+          <div className="grid shrink-0 grid-cols-4 border-b border-[#47362A]" role="tablist">
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'kingdom'}
               onClick={() => setTab('kingdom')}
-              className={`py-3 px-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`py-3 px-1 text-[11px] font-semibold transition-colors whitespace-nowrap sm:text-xs ${
                 tab === 'kingdom'
                   ? 'bg-[#2E221B] text-[#E9A045] border-b-2 border-[#D98A2B]'
                   : 'text-[#B9A58E] hover:text-[#F5ECE0]'
               }`}
             >
-              Kingdom
+              Realm
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'army'}
               onClick={() => setTab('army')}
-              className={`py-3 px-1 text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${
+              className={`py-3 px-1 text-[11px] font-semibold transition-colors whitespace-nowrap tabular-nums sm:text-xs ${
                 tab === 'army'
                   ? 'bg-[#2E221B] text-[#E9A045] border-b-2 border-[#D98A2B]'
                   : 'text-[#B9A58E] hover:text-[#F5ECE0]'
@@ -725,13 +742,26 @@ export function ConquestMap({
               role="tab"
               aria-selected={tab === 'bounties'}
               onClick={() => setTab('bounties')}
-              className={`py-3 px-1 text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${
+              className={`py-3 px-1 text-[11px] font-semibold transition-colors whitespace-nowrap tabular-nums sm:text-xs ${
                 tab === 'bounties'
                   ? 'bg-[#2E221B] text-[#E9A045] border-b-2 border-[#D98A2B]'
                   : 'text-[#B9A58E] hover:text-[#F5ECE0]'
               }`}
             >
-              Bounties {uncompletedBountiesCount > 0 ? `(${uncompletedBountiesCount})` : ''}
+              Bounties{uncompletedBountiesCount > 0 ? ` (${uncompletedBountiesCount})` : ''}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'decrees'}
+              onClick={() => setTab('decrees')}
+              className={`py-3 px-1 text-[11px] font-semibold transition-colors whitespace-nowrap sm:text-xs ${
+                tab === 'decrees'
+                  ? 'bg-[#2E221B] text-[#E9A045] border-b-2 border-[#D98A2B]'
+                  : 'text-[#B9A58E] hover:text-[#F5ECE0]'
+              }`}
+            >
+              Decrees
             </button>
           </div>
 
@@ -800,6 +830,71 @@ export function ConquestMap({
                               className="inline-flex items-center gap-1.5 rounded-md bg-[#D98A2B] px-4 py-2 text-xs font-semibold text-[#140F0C] transition-colors hover:bg-[#E9A045] whitespace-nowrap"
                             >
                               <span>Dispatch &amp; Claim Reward</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : tab === 'decrees' ? (
+              <div className="space-y-4">
+                <div>
+                  <p className="text-xs text-[#E9A045]">Imperial Law</p>
+                  <h2 className="mt-1 font-display text-xl font-semibold text-[#F5ECE0]">
+                    Royal Decrees
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#B9A58E]">
+                    Enact one empire-wide edict at a time. Each decree transforms tribute, army
+                    supply, morale, or foundry output across every owned city.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {DECREES.map((d) => {
+                    const active = conquest.activeDecree === d.id;
+                    const affordable = conquest.gold >= d.costGold && conquest.iron >= d.costIron;
+                    return (
+                      <div
+                        key={d.id}
+                        className={`rounded-md border p-3.5 transition-colors ${
+                          active
+                            ? 'border-[#F2C16B] bg-[#362617]'
+                            : 'border-[#47362A] bg-[#2A1F19] hover:border-[#D98A2B]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-[#F5ECE0]">
+                              <ScrollText className="h-3.5 w-3.5 text-[#E9A045]" />
+                              <span>{d.name}</span>
+                            </h3>
+                            <p className="mt-0.5 font-mono text-[11px] font-semibold text-[#62E2DA]">
+                              {d.effectLabel}
+                            </p>
+                          </div>
+                          {active && (
+                            <span className="shrink-0 rounded bg-[#D98A2B] px-2 py-0.5 text-[10px] font-semibold text-[#140F0C]">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#DFD1BF]">
+                          {d.description}
+                        </p>
+                        {!active && (
+                          <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#47362A]/70 pt-2.5">
+                            <span className="font-mono text-[11px] text-[#E9A045] tabular-nums">
+                              {d.costGold}g{d.costIron > 0 ? ` · ${d.costIron}i` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!affordable}
+                              onClick={() => onEnactDecree(d.id)}
+                              className="rounded-md bg-[#D98A2B] px-3.5 py-1.5 text-xs font-semibold text-[#140F0C] transition-colors hover:bg-[#E9A045] disabled:cursor-not-allowed disabled:bg-[#47362A] disabled:text-[#8F7B67] whitespace-nowrap"
+                            >
+                              Enact Decree
                             </button>
                           </div>
                         )}
@@ -903,6 +998,14 @@ export function ConquestMap({
                         ? 'Recruit soldiers, upgrade your citadel, and march against bordering rival realms.'
                         : 'This province sends tribute to ABSaras each turn and opens adjacent borders for assault.'}
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenCityBuilder(selectedId)}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#D98A2B] px-4 py-2.5 text-xs font-semibold text-[#140F0C] transition-colors hover:bg-[#E9A045]"
+                    >
+                      <Building2 className="h-4 w-4" />
+                      <span>Enter City &amp; Build (3D)</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setTab('army')}
@@ -1192,13 +1295,17 @@ export function ConquestMap({
                     </h3>
                     <span className="font-mono text-[11px] text-[#B9A58E] tabular-nums">
                       Atk {Math.round(atkMult * 100)}% · HP {Math.round(hpMult * 100)}%
+                      {empireMedicBonusPct > 0 ? ` · Med +${empireMedicBonusPct}%` : ''}
                     </span>
                   </div>
                   <div className="divide-y divide-[#33261E]">
                     {UNIT_ORDER.map((cls) => {
                       const def = UNITS[cls];
                       const count = conquest.army[cls];
-                      const unlocked = isUnitUnlocked(cls, conquest);
+                      const unlocked =
+                        isUnitUnlocked(cls, conquest) ||
+                        (cls === 'cavalry' && hasCityStables) ||
+                        (cls === 'catapult' && hasCitySiegeWorkshop);
                       const canBuy = (qty: number) =>
                         unlocked &&
                         conquest.gold >= def.goldCost * qty &&
@@ -1260,9 +1367,16 @@ export function ConquestMap({
                           ) : (
                             <p className="mt-1.5 text-[11px] text-[#8F7B67]">
                               Unlock:{' '}
-                              {def.unlockedBy ? `Conquer ${KINGDOMS[def.unlockedBy].name}` : ''}
-                              {def.unlockedBy && def.unlockedByBarracks ? ' or ' : ''}
-                              {def.unlockedByBarracks ? `Barracks Lv ${def.unlockedByBarracks}` : ''}
+                              {cls === 'cavalry'
+                                ? 'Build Stables in any city or conquer Samarkand'
+                                : cls === 'catapult'
+                                  ? 'Build Siege Workshop in any city or conquer Kerman'
+                                  : [
+                                      def.unlockedBy ? `Conquer ${KINGDOMS[def.unlockedBy].name}` : '',
+                                      def.unlockedByBarracks ? `Barracks Lv ${def.unlockedByBarracks}` : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' or ')}
                             </p>
                           )}
                         </div>

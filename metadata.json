@@ -1,6 +1,6 @@
 {
   "name": "Kingdom of ABSaras",
-  "description": "A two-act Persian action-platformer and kingdom conquest adventure: ascend five torchlit halls of ABSaras with wall-jumps, time rewind, traps, and parry duels, then raise an army and lead live 2D sieges across rival kingdoms.",
+  "description": "A Persian 3D pixel-voxel action-platformer, kingdom builder, and conquest adventure: ascend twelve halls of ABSaras with wall-jumps, time rewind, traps, and parry duels, construct living cities with houses, officials, and citizens, and lead live 3D sieges across eleven rival realms.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

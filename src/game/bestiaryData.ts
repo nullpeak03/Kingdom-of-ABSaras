@@ -36,10 +36,15 @@ export const BESTIARY_ORDER: BestiaryId[] = [
   'arbiter',
   'vizier',
   'cmd_yazd',
+  'cmd_shiraz',
   'cmd_hormuz',
+  'cmd_bam',
   'cmd_alamut',
+  'cmd_bukhara',
   'cmd_kerman',
+  'cmd_merv',
   'cmd_samarkand',
+  'cmd_persepolis',
   'cmd_ctesiphon',
 ];
 
@@ -47,14 +52,24 @@ export function commanderBestiaryId(kingdomId: KingdomId): BestiaryId | null {
   switch (kingdomId) {
     case 'yazd':
       return 'cmd_yazd';
+    case 'shiraz':
+      return 'cmd_shiraz';
     case 'hormuz':
       return 'cmd_hormuz';
+    case 'bam':
+      return 'cmd_bam';
     case 'alamut':
       return 'cmd_alamut';
+    case 'bukhara':
+      return 'cmd_bukhara';
     case 'kerman':
       return 'cmd_kerman';
+    case 'merv':
+      return 'cmd_merv';
     case 'samarkand':
       return 'cmd_samarkand';
+    case 'persepolis':
+      return 'cmd_persepolis';
     case 'ctesiphon':
       return 'cmd_ctesiphon';
     default:
@@ -560,5 +575,95 @@ export const BESTIARY_ENTRIES: Record<BestiaryId, BestiaryEntry> = {
       'Focus Khosrow down personally once he appears — felling him strips 180 HP from the gate and shatters enemy morale (-28).',
     ],
     scribeNote: 'With Ctesiphon’s arch bowed to ABSaras, the realm finally knew one banner from sea to steppe.',
+  },
+  cmd_shiraz: {
+    id: 'cmd_shiraz',
+    name: 'Lady Parisa of Shiraz',
+    title: 'Warden of the Cypress Valley',
+    category: 'commander',
+    faction: 'Gardens of Shiraz',
+    habitat: 'Cypress Valley · Tier I',
+    threat: 'Rival Commander',
+    baseHp: '170 HP (Cycle 1)',
+    weapon: 'Gilded Shamshir',
+    archetype: 'Duelist Commander',
+    kingdomId: 'shiraz',
+    lockedHint: 'Guards the terraced rose gardens south of ABSaras.',
+    lore: ['Lady Parisa leads the valley watch with poised precision, preferring swift parries to brute force.'],
+    combatBehavior: 'Backed by light swordsmen and archers behind a 580 HP gate.',
+    weaknesses: ['Advance with swordsmen and archers; rally once her gate cracks.'],
+    scribeNote: 'Her weavers swiftly stitched fresh emerald-and-gold banners for the capital.',
+  },
+  cmd_bam: {
+    id: 'cmd_bam',
+    name: 'Sheikh Arash',
+    title: 'Keeper of the Adobe Citadel',
+    category: 'commander',
+    faction: 'Citadel of Bam',
+    habitat: 'Adobe Dunes · Tier II',
+    threat: 'Rival Commander',
+    baseHp: '235 HP (Cycle 1)',
+    weapon: 'Dune Saber',
+    archetype: 'Desert Warlord',
+    kingdomId: 'bam',
+    lockedHint: 'Commands the towering mud-brick bastion of Bam.',
+    lore: ['Veteran of countless sandstorms, Arash holds the southern dune road beside loyal shieldbearers.'],
+    combatBehavior: 'Fields infantry, archers, shields, and a single outrider behind an 800 HP gate.',
+    weaknesses: ['Sandstorms shrink archer range — lean on swordsmen and cavalry.'],
+    scribeNote: 'His adobe masons shared their wind-proof brick mortar with ABSaras.',
+  },
+  cmd_bukhara: {
+    id: 'cmd_bukhara',
+    name: 'Atabeg Timur',
+    title: 'Lord of the Frost Pass',
+    category: 'commander',
+    faction: 'Peaks of Bukhara',
+    habitat: 'Frostpeak Pass · Tier II',
+    threat: 'Rival Commander',
+    baseHp: '265 HP (Cycle 1)',
+    weapon: 'Frost-Tempered Mace',
+    archetype: 'Heavy Warden',
+    kingdomId: 'bukhara',
+    lockedHint: 'Holds the icy northern ridge leading toward Samarkand.',
+    lore: ['Raised amid mountain blizzards, Timur marches in heavy lamellar alongside stalwart shield walls.'],
+    combatBehavior: 'Heavy shieldbearer line guarding an 880 HP mountain gate.',
+    weaknesses: ['Use catapult boulders or flanking King plunges to shatter his shields.'],
+    scribeNote: 'Secured the silver-ore trade across the northern peaks.',
+  },
+  cmd_merv: {
+    id: 'cmd_merv',
+    name: 'Vizier-General Nader',
+    title: 'Strategist of the Steppe',
+    category: 'commander',
+    faction: 'Oasis of Merv',
+    habitat: 'Queen of Cities · Tier III',
+    threat: 'Rival Commander',
+    baseHp: '320 HP (Cycle 1)',
+    weapon: 'Crescent Halberd',
+    archetype: 'Tactician Commander',
+    kingdomId: 'merv',
+    lockedHint: 'Defends the eastern crossroads metropolis of Merv.',
+    lore: ['A scholar-soldier who memorized every ancient siege chronicle stored inside Merv’s libraries.'],
+    combatBehavior: 'Combined-arms force with three lancers and five shieldbearers behind a 1,020 HP gate.',
+    weaknesses: ['Brace shields against his cavalry and sabotage the gate beforehand.'],
+    scribeNote: 'Merv’s royal archive was added directly to the Codex of ABSaras.',
+  },
+  cmd_persepolis: {
+    id: 'cmd_persepolis',
+    name: 'Satrap Cyrus',
+    title: 'Guardian of the Hundred Columns',
+    category: 'commander',
+    faction: 'Ruins of Persepolis',
+    habitat: 'Hall of Columns · Tier III',
+    threat: 'Rival Commander',
+    baseHp: '375 HP (Cycle 1)',
+    weapon: 'Imperial Lance-Blade',
+    archetype: 'Bulwark Commander',
+    kingdomId: 'persepolis',
+    lockedHint: 'Stands watch over the ceremonial limestone terraces of Persepolis.',
+    lore: ['Sworn to protect the ancient royal treasury, Satrap Cyrus marches beneath golden column-standards.'],
+    combatBehavior: 'Formidable Tier III garrison including a catapult behind a 1,180 HP gate.',
+    weaknesses: ['Neutralize his catapult quickly with cavalry charges and flaming volleys.'],
+    scribeNote: 'His ancient vaults funded the grandest domes in ABSaras.',
   },
 };

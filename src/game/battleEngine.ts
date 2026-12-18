@@ -1,6 +1,8 @@
 import { ART_ASSETS, loadSingleImage } from './assets';
 import type { GameAudio } from './audio';
-import { renderBattle } from './battleRenderer';
+import { renderBattle, type BattleRenderData } from './battleRenderer';
+import { BattleVoxelRenderer, drawBattleOverlay2D } from './voxel/battleRenderer3d';
+import { afterDraw } from './voxel/voxelCore';
 import { WEATHER_INFO, type WeatherInfo } from './codexData';
 import {
   KINGDOMS,
@@ -210,11 +212,15 @@ export class BattleEngine {
   private touchHeld = { left: false, right: false, down: false };
   private edges = { jump: false, slash: false, parry: false, dodge: false };
 
+  private voxelRenderer: BattleVoxelRenderer | null = null;
+  private cancelAfterDraw: (() => void) | null = null;
+
   constructor(
     canvas: HTMLCanvasElement,
     audio: GameAudio,
     config: BattleConfig,
     callbacks: BattleCallbacks,
+    webglContainer?: HTMLElement | null,
   ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
@@ -239,9 +245,20 @@ export class BattleEngine {
     this.playerStartTotal = Math.max(6, totalUnits(config.playerArmy));
     this.enemyStartTotal = Math.max(6, totalUnits(config.enemyGarrison));
 
-    loadSingleImage(ART_ASSETS.conquestBattlefield, (img) => {
-      this.backdrop = img;
-    });
+    if (webglContainer) {
+      const vr = new BattleVoxelRenderer(webglContainer);
+      if (vr.isReady()) {
+        this.voxelRenderer = vr;
+      } else {
+        vr.dispose();
+      }
+    }
+
+    if (!this.voxelRenderer) {
+      loadSingleImage(ART_ASSETS.conquestBattlefield, (img) => {
+        this.backdrop = img;
+      });
+    }
 
     this.king = this.createKing();
     this.commander = {
@@ -332,6 +349,14 @@ export class BattleEngine {
     if (this.rafId !== null) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this.cancelAfterDraw) {
+      this.cancelAfterDraw();
+      this.cancelAfterDraw = null;
+    }
+    if (this.voxelRenderer) {
+      this.voxelRenderer.dispose();
+      this.voxelRenderer = null;
     }
   }
 
@@ -650,7 +675,15 @@ export class BattleEngine {
       }
     }
     this.render();
-    this.rafId = window.requestAnimationFrame(this.loop);
+    const glRenderer = this.voxelRenderer?.getRenderer();
+    if (glRenderer && this.voxelRenderer?.isSoftwareGl()) {
+      this.cancelAfterDraw = afterDraw(glRenderer, true, () => {
+        this.cancelAfterDraw = null;
+        this.loop(performance.now());
+      });
+    } else {
+      this.rafId = window.requestAnimationFrame(this.loop);
+    }
   };
 
   public step(dt: number): void {
@@ -738,32 +771,38 @@ export class BattleEngine {
     // Player battlement archers
     this.playerRampartTimer -= dt;
     if (this.playerRampartTimer <= 0 && this.playerGateHp > 0) {
+      const towers = Math.min(4, Math.max(0, this.config.cityTowerCount ?? 0));
+      const range = 420 + towers * 45;
       const target = this.units.find(
-        (u) => u.side === 'enemy' && !u.routing && u.x < PLAYER_GATE_X + 420,
+        (u) => u.side === 'enemy' && !u.routing && u.x < PLAYER_GATE_X + range,
       );
       const targetX = target
         ? target.x + target.w / 2
-        : this.commander.active && this.commander.x < PLAYER_GATE_X + 420
+        : this.commander.active && this.commander.x < PLAYER_GATE_X + range
           ? this.commander.x + this.commander.w / 2
           : null;
       if (targetX !== null) {
-        const sx = PLAYER_GATE_X + 36;
-        const sy = BATTLE_GROUND_Y - 260;
-        const flight = Math.max(0.45, (targetX - sx) / 560);
-        this.projectiles.push({
-          id: this.nextId++,
-          kind: 'arrow',
-          flaming: false,
-          side: 'player',
-          sourceClass: 'archer',
-          x: sx,
-          y: sy,
-          vx: (targetX - sx) / flight,
-          vy: (BATTLE_GROUND_Y - 38 - sy - 0.5 * 320 * flight * flight) / flight,
-          damage: Math.round(11 * this.config.attackMult),
-          life: 0,
-        });
-        this.playerRampartTimer = 1.65;
+        const shots = 1 + (towers >= 2 ? 1 : 0) + (towers >= 4 ? 1 : 0);
+        for (let s = 0; s < shots; s++) {
+          const sx = PLAYER_GATE_X + 36 - s * 18;
+          const sy = BATTLE_GROUND_Y - 260 - s * 16;
+          const tx = targetX + (s - (shots - 1) * 0.5) * 26;
+          const flight = Math.max(0.45, (tx - sx) / 560);
+          this.projectiles.push({
+            id: this.nextId++,
+            kind: 'arrow',
+            flaming: towers >= 3 && s === 1,
+            side: 'player',
+            sourceClass: 'archer',
+            x: sx,
+            y: sy,
+            vx: (tx - sx) / flight,
+            vy: (BATTLE_GROUND_Y - 38 - sy - 0.5 * 320 * flight * flight) / flight,
+            damage: Math.round((11 + towers * 2) * this.config.attackMult),
+            life: 0,
+          });
+        }
+        this.playerRampartTimer = Math.max(0.85, 1.65 - towers * 0.16);
       } else {
         this.playerRampartTimer = 0.6;
       }
@@ -1770,9 +1809,10 @@ export class BattleEngine {
     }
     const recovered = emptyArmy();
     const lost = emptyArmy();
+    const recoveryRate = Math.min(0.78, 0.35 + (this.config.medicBonusPct ?? 0) / 100);
     for (const cls of UNIT_ORDER) {
       const fallen = Math.max(0, this.deployed[cls] - survivingField[cls]);
-      const rec = Math.round(fallen * 0.35);
+      const rec = Math.round(fallen * recoveryRate);
       recovered[cls] = rec;
       lost[cls] = fallen - rec;
     }
@@ -1874,7 +1914,7 @@ export class BattleEngine {
 
     const shakeX = this.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
     const shakeY = this.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
-    renderBattle(this.ctx, {
+    const renderData: BattleRenderData = {
       backdrop: this.backdrop,
       camX: this.camX,
       shakeX,
@@ -1896,6 +1936,13 @@ export class BattleEngine {
       rallyBuff: this.rallyBuffTimer > 0,
       bannerText: this.bannerTimer > 0 ? this.bannerText : null,
       bannerAlpha: Math.min(1, this.bannerTimer * 1.8),
-    });
+    };
+    if (this.voxelRenderer?.isReady()) {
+      this.voxelRenderer.render(renderData);
+      this.ctx.clearRect(0, 0, ROOM_W, ROOM_H);
+      drawBattleOverlay2D(this.ctx, renderData);
+    } else {
+      renderBattle(this.ctx, renderData);
+    }
   }
 }

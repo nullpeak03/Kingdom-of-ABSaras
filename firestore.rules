@@ -1,0 +1,292 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDisplayName(name) {
+      return name is string && name.size() >= 1 && name.size() <= 40 && name.matches('^[a-zA-Z0-9 _.\'-]+$');
+    }
+
+    function isIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    // 3. Entity validation blueprints (never call existing() or diff() here)
+    function isValidCloudSaveSummary(summary) {
+      return summary is map
+        && summary.keys().hasAll(['stagesCleared', 'realmsConquered', 'level', 'kingdomDay', 'questsClaimed'])
+        && summary.keys().hasOnly(['stagesCleared', 'realmsConquered', 'level', 'kingdomDay', 'questsClaimed', 'bestFullRunMs'])
+        && isIntInRange(summary.stagesCleared, 0, 12)
+        && isIntInRange(summary.realmsConquered, 0, 11)
+        && isIntInRange(summary.level, 1, 99)
+        && isIntInRange(summary.kingdomDay, 1, 999999)
+        && isIntInRange(summary.questsClaimed, 0, 20)
+        && (!('bestFullRunMs' in summary) || summary.bestFullRunMs == null || isIntInRange(summary.bestFullRunMs, 100, 86400000));
+    }
+
+    function isValidSaveDataMap(sd) {
+      return sd is map
+        && sd.keys().hasAll([
+          'version',
+          'highestUnlockedStage',
+          'clearedStages',
+          'bestFullRunMs',
+          'stageRecords',
+          'collectedRelics',
+          'ngPlusUnlocked',
+          'ngPlusClearedStages',
+          'ngPlusRecords',
+          'ngPlusBestFullRunMs',
+          'conquest',
+          'kingdom',
+          'codex',
+          'progression',
+          'story',
+          'muted',
+          'touchControlsMode',
+          'showMiniMap'
+        ])
+        && sd.keys().hasOnly([
+          'version',
+          'highestUnlockedStage',
+          'clearedStages',
+          'bestFullRunMs',
+          'stageRecords',
+          'collectedRelics',
+          'ngPlusUnlocked',
+          'ngPlusClearedStages',
+          'ngPlusRecords',
+          'ngPlusBestFullRunMs',
+          'conquest',
+          'kingdom',
+          'codex',
+          'progression',
+          'story',
+          'muted',
+          'touchControlsMode',
+          'showMiniMap',
+          'campaignMode'
+        ])
+        && sd.version == 4
+        && isIntInRange(sd.highestUnlockedStage, 0, 11)
+        && sd.clearedStages is list
+        && sd.clearedStages.size() <= 12
+        && (sd.clearedStages.size() == 0 || sd.clearedStages[0] is int)
+        && (sd.bestFullRunMs == null || isIntInRange(sd.bestFullRunMs, 100, 86400000))
+        && sd.stageRecords is map
+        && sd.stageRecords.keys().size() <= 12
+        && sd.collectedRelics is list
+        && sd.collectedRelics.size() <= 60
+        && (sd.collectedRelics.size() == 0 || sd.collectedRelics[0] is string)
+        && sd.ngPlusUnlocked is bool
+        && sd.ngPlusClearedStages is list
+        && sd.ngPlusClearedStages.size() <= 12
+        && (sd.ngPlusClearedStages.size() == 0 || sd.ngPlusClearedStages[0] is int)
+        && sd.ngPlusRecords is map
+        && sd.ngPlusRecords.keys().size() <= 12
+        && (sd.ngPlusBestFullRunMs == null || isIntInRange(sd.ngPlusBestFullRunMs, 100, 86400000))
+        && sd.conquest is map
+        && sd.conquest.keys().size() <= 24
+        && sd.conquest.kingdoms is map
+        && sd.conquest.kingdoms.keys().size() <= 12
+        && sd.conquest.bounties is list
+        && sd.conquest.bounties.size() <= 12
+        && sd.kingdom is map
+        && sd.kingdom.keys().size() <= 20
+        && sd.kingdom.cities is map
+        && sd.kingdom.cities.keys().size() <= 12
+        && sd.kingdom.officials is list
+        && sd.kingdom.officials.size() <= 12
+        && sd.kingdom.claimedQuests is list
+        && sd.kingdom.claimedQuests.size() <= 40
+        && (sd.kingdom.claimedQuests.size() == 0 || sd.kingdom.claimedQuests[0] is string)
+        && sd.codex is map
+        && sd.codex.keys().size() <= 8
+        && sd.codex.chronicle is list
+        && sd.codex.chronicle.size() <= 60
+        && sd.progression is map
+        && sd.progression.keys().size() <= 10
+        && sd.progression.unlockedSkills is list
+        && sd.progression.unlockedSkills.size() <= 40
+        && (sd.progression.unlockedSkills.size() == 0 || sd.progression.unlockedSkills[0] is string)
+        && sd.story is map
+        && sd.story.keys().size() <= 10
+        && sd.story.storyFlags is list
+        && sd.story.storyFlags.size() <= 60
+        && (sd.story.storyFlags.size() == 0 || sd.story.storyFlags[0] is string)
+        && sd.story.unlockedEndings is list
+        && sd.story.unlockedEndings.size() <= 10
+        && (sd.story.unlockedEndings.size() == 0 || sd.story.unlockedEndings[0] is string)
+        && sd.muted is bool
+        && sd.touchControlsMode is string
+        && sd.touchControlsMode.size() <= 8
+        && sd.touchControlsMode in ['auto', 'on', 'off']
+        && sd.showMiniMap is bool
+        && (!('campaignMode' in sd) || (sd.campaignMode is string && sd.campaignMode.size() <= 10 && sd.campaignMode in ['open', 'classic']));
+    }
+
+    function isValidCloudSave(data) {
+      return data is map
+        && data.keys().hasAll(['ownerId', 'schemaVersion', 'saveData', 'summary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'schemaVersion', 'saveData', 'summary', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.schemaVersion == 4
+        && isValidSaveDataMap(data.saveData)
+        && isValidCloudSaveSummary(data.summary)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSpeedrunRecord(data) {
+      return data is map
+        && data.keys().hasAll(['ownerId', 'displayName', 'bestFullRunMs', 'mode', 'relicsFound', 'level', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'bestFullRunMs', 'mode', 'relicsFound', 'level', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidDisplayName(data.displayName)
+        && isIntInRange(data.bestFullRunMs, 10000, 86400000)
+        && data.mode is string
+        && data.mode.size() <= 10
+        && data.mode in ['standard', 'ngplus']
+        && isIntInRange(data.relicsFound, 0, 60)
+        && isIntInRange(data.level, 1, 99)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmpireRanking(data) {
+      return data is map
+        && data.keys().hasAll(['ownerId', 'displayName', 'empireScore', 'stagesCleared', 'realmsConquered', 'cycle', 'relicsFound', 'questsClaimed', 'level', 'kingdomDay', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'empireScore', 'stagesCleared', 'realmsConquered', 'cycle', 'relicsFound', 'questsClaimed', 'level', 'kingdomDay', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidDisplayName(data.displayName)
+        && isIntInRange(data.empireScore, 1, 1000000)
+        && isIntInRange(data.stagesCleared, 0, 12)
+        && isIntInRange(data.realmsConquered, 0, 11)
+        && isIntInRange(data.cycle, 1, 999)
+        && isIntInRange(data.relicsFound, 0, 60)
+        && isIntInRange(data.questsClaimed, 0, 20)
+        && isIntInRange(data.level, 1, 99)
+        && isIntInRange(data.kingdomDay, 1, 999999)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Collection rules
+    match /cloudSaves/{userId} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidCloudSave(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidCloudSave(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Sync cloud save payload and summary
+          incoming().diff(existing()).affectedKeys().hasOnly(['schemaVersion', 'saveData', 'summary', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isOwner(userId);
+    }
+
+    match /speedrunRecords/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || (resource != null && resource.data.bestFullRunMs >= 10000));
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 50
+        && resource.data.bestFullRunMs >= 10000;
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidSpeedrunRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidSpeedrunRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Submit improved or equal personal best run
+          incoming().bestFullRunMs <= existing().bestFullRunMs
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bestFullRunMs', 'mode', 'relicsFound', 'level', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isOwner(userId);
+    }
+
+    match /empireRankings/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && (isOwner(userId) || (resource != null && resource.data.empireScore >= 1));
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 50
+        && resource.data.empireScore >= 1;
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidEmpireRanking(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidEmpireRanking(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Refresh empire standing snapshot
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'empireScore', 'stagesCleared', 'realmsConquered', 'cycle', 'relicsFound', 'questsClaimed', 'level', 'kingdomDay', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isOwner(userId);
+    }
+  }
+}

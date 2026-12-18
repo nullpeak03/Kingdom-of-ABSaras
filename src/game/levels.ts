@@ -1,4 +1,5 @@
 import { EXPANSION_STAGES } from './expansionLevels';
+import { EXTRA_STAGES } from './extraStages';
 import { COLS, ROWS, type StageDef } from './types';
 
 // Grid legend (16 cols x 9 rows per room, 80px tiles):
@@ -1017,13 +1018,14 @@ export const STAGES: StageDef[] = [
   },
 
   ...EXPANSION_STAGES,
+  ...EXTRA_STAGES,
 
   // =========================================================================
-  // STAGE 8 — THE HIGH SANCTUM (6 rooms: (0,0) -> (5,0))
+  // STAGE 12 — THE HIGH SANCTUM (6 rooms: (0,0) -> (5,0))
   // =========================================================================
   {
-    index: 7,
-    number: 8,
+    index: 11,
+    number: 12,
     name: 'The High Sanctum',
     subtitle: 'Breach the royal gauntlet, defeat the Grand Vizier, and free the princess.',
     backdrop: 'sanctum',

@@ -224,10 +224,98 @@ export const RELIC_CATALOG: RelicCatalogEntry[] = [
     goldValue: RELIC_GOLD_VALUE,
   },
 
-  // Stage 8 — The High Sanctum
+  // Stage 8 — The Salt Catacombs
+  {
+    id: 'r_s8_1',
+    stageIndex: 7,
+    name: 'Halite Prism Lantern',
+    era: 'First Dynasty',
+    hint: 'Balanced high above the swinging blades of Pale Pillars.',
+    lore: 'Carved from translucent rock salt so subterranean wardens could read canal levels without soot.',
+    icon: 'lamp',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+  {
+    id: 'r_s8_2',
+    stageIndex: 7,
+    name: 'Brine-Keeper Signet',
+    era: 'Second Dynasty',
+    hint: 'Behind cracked masonry inside the Crystal Ossuary.',
+    lore: 'A silver seal stamped upon barrels of royal salt shipped west from the sunken mines.',
+    icon: 'signet',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+
+  // Stage 9 — The Amber Bazaar Roofs
+  {
+    id: 'r_s9_1',
+    stageIndex: 8,
+    name: 'Saffron Guild Balance',
+    era: 'Third Dynasty',
+    hint: 'Perched above the gusting lifts of the Silk Span.',
+    lore: 'A pocket brass counterweight carried by chief market inspectors to verify spice weights.',
+    icon: 'seal',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+  {
+    id: 'r_s9_2',
+    stageIndex: 8,
+    name: 'Caravan Amber Brooch',
+    era: 'Third Dynasty',
+    hint: 'Atop the upper terrace above the Spice Domes.',
+    lore: 'Worn by roof-runners who guarded the midnight lantern lines against thieves.',
+    icon: 'amber',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+
+  // Stage 10 — The Frostpeak Minaret
+  {
+    id: 'r_s10_1',
+    stageIndex: 9,
+    name: 'Hoarfrost Astrolabe',
+    era: 'Golden Age',
+    hint: 'High perch across the windy Glacier Parapet.',
+    lore: 'Etched in pale electrum to track winter stars when low clouds hid the desert floor.',
+    icon: 'astrolabe',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+  {
+    id: 'r_s10_2',
+    stageIndex: 9,
+    name: 'Summit Signal Horn',
+    era: 'Fourth Dynasty',
+    hint: 'Upper ledge overlooking the Belfry of Frost.',
+    lore: 'Its note carried ten leagues across the northern ridges to warn garrisons of approaching storms.',
+    icon: 'horn',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+
+  // Stage 11 — The Crimson Ziggurat
+  {
+    id: 'r_s11_1',
+    stageIndex: 10,
+    name: 'Garnet Basalt Dagger',
+    era: 'Age of Bronze',
+    hint: 'High balcony inside the Cinder Gauntlet.',
+    lore: 'A ritual blade tempered beside the ziggurat vents during the coronation of the old kings.',
+    icon: 'dagger',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+  {
+    id: 'r_s11_2',
+    stageIndex: 10,
+    name: 'Ziggurat Sun Mirror',
+    era: 'Founding Era',
+    hint: 'Elevated perch above the Ash Chasm.',
+    lore: 'Reflects the blazing embers below into a steady halo marking the final stair to the Sanctum.',
+    icon: 'mirror',
+    goldValue: RELIC_GOLD_VALUE,
+  },
+
+  // Stage 12 — The High Sanctum
   {
     id: 'r_s5_1',
-    stageIndex: 7,
+    stageIndex: 11,
     name: 'Royal Astrolabe',
     era: 'Golden Age',
     hint: 'High alcove in the Velvet Approach.',
@@ -237,7 +325,7 @@ export const RELIC_CATALOG: RelicCatalogEntry[] = [
   },
   {
     id: 'r_s5_2',
-    stageIndex: 7,
+    stageIndex: 11,
     name: 'Eight-Point Sun Star',
     era: 'Golden Age',
     hint: 'Behind cracked masonry above the Shattered Antechamber.',
@@ -247,7 +335,7 @@ export const RELIC_CATALOG: RelicCatalogEntry[] = [
   },
   {
     id: 'r_s5_3',
-    stageIndex: 7,
+    stageIndex: 11,
     name: 'Diadem of Dawn',
     era: 'Founding Era',
     hint: 'Tucked high inside the Dawn Sanctuary.',

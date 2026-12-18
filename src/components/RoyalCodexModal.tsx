@@ -264,6 +264,48 @@ function KingdomCrest({
           <path d="M3.5 23h21" />
         </svg>
       );
+    case 'shiraz':
+      return (
+        <svg viewBox="0 0 28 28" className={cls} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 5c2.5 2.5 2.5 6 0 8.5-2.5-2.5-2.5-6 0-8.5Z" />
+          <path d="M14 13.5c-4-1.5-7 0-8 2.5 3 1.5 6 0 8-2.5Z" />
+          <path d="M14 13.5c4-1.5 7 0 8 2.5-3 1.5-6 0-8-2.5Z" />
+          <path d="M14 13.5V23.5M10.5 20.5h7" />
+        </svg>
+      );
+    case 'bam':
+      return (
+        <svg viewBox="0 0 28 28" className={cls} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 23V12l2-2h3v3h8v-3h3l2 2v11" />
+          <path d="M10 10V6.5h8V10" />
+          <path d="M12 23v-5a2 2 0 0 1 4 0v5" />
+          <path d="M3.5 23h21" />
+        </svg>
+      );
+    case 'bukhara':
+      return (
+        <svg viewBox="0 0 28 28" className={cls} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M10.5 23 12 8h4l1.5 15" />
+          <path d="M11 8c0-2 1.3-3.5 3-3.5S17 6 17 8" />
+          <path d="M11 13h6M10.8 18h6.4M7 23h14" />
+        </svg>
+      );
+    case 'merv':
+      return (
+        <svg viewBox="0 0 28 28" className={cls} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M7 15a7 7 0 0 1 14 0v8H7v-8Z" />
+          <path d="M14 4.5v3.5M11 23v-5h6v5" />
+          <path d="M4.5 23h19" />
+        </svg>
+      );
+    case 'persepolis':
+      return (
+        <svg viewBox="0 0 28 28" className={cls} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 10h18M7 10v13M14 10v13M21 10v13" />
+          <path d="M4 7.5 14 4l10 3.5H4Z" />
+          <path d="M4 23h20" />
+        </svg>
+      );
   }
 }
 
@@ -402,6 +444,16 @@ function BestiaryGlyph({
       return <KingdomCrest id="samarkand" unlocked={unlocked} sizeClass={sizeClass} />;
     case 'cmd_ctesiphon':
       return <KingdomCrest id="ctesiphon" unlocked={unlocked} sizeClass={sizeClass} />;
+    case 'cmd_shiraz':
+      return <KingdomCrest id="shiraz" unlocked={unlocked} sizeClass={sizeClass} />;
+    case 'cmd_bam':
+      return <KingdomCrest id="bam" unlocked={unlocked} sizeClass={sizeClass} />;
+    case 'cmd_bukhara':
+      return <KingdomCrest id="bukhara" unlocked={unlocked} sizeClass={sizeClass} />;
+    case 'cmd_merv':
+      return <KingdomCrest id="merv" unlocked={unlocked} sizeClass={sizeClass} />;
+    case 'cmd_persepolis':
+      return <KingdomCrest id="persepolis" unlocked={unlocked} sizeClass={sizeClass} />;
   }
 }
 
@@ -427,6 +479,8 @@ function chronicleMeta(kind: ChronicleKind): { label: string; color: string; ico
       return { label: 'Royal Decree', color: 'text-[#F2C16B]', icon: Scale };
     case 'cycle':
       return { label: 'Empire Cycle', color: 'text-[#F2C16B]', icon: ScrollText };
+    case 'city':
+      return { label: 'Kingdom City', color: 'text-[#62E2DA]', icon: Crown };
   }
 }
 

@@ -107,6 +107,10 @@ const FALLBACK_GRADIENTS: Record<BackdropKey, [string, string, string]> = {
   observatory: ['#0C1124', '#1E2A4A', '#0B0F1E'],
   aqueduct: ['#261A10', '#4A311C', '#1C120A'],
   obsidian: ['#1A0B0D', '#3B1516', '#12080A'],
+  catacombs: ['#131E20', '#243A3D', '#0E1718'],
+  bazaar: ['#2D1812', '#5C2F1E', '#1F100C'],
+  minaret: ['#14202E', '#2A4058', '#0F1822'],
+  ziggurat: ['#200B0F', '#4A181E', '#16080A'],
   sanctum: ['#141628', '#332024', '#160E12'],
 };
 

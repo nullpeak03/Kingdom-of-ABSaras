@@ -25,7 +25,7 @@ const INTRO_SLIDES: StorySlide[] = [
     image: ART_ASSETS.intro,
     alt: 'The captive princess beside an arched window while the Grand Vizier stands at the shadowed doorway',
     heading: 'The Upper Sanctum',
-    body: 'Locked behind iron portcullises, swinging blades, and the palace guard, the princess waits in the highest tower. Climb the eight halls of ABSaras and reclaim the crown before dawn.',
+    body: 'Locked behind iron portcullises, swinging blades, and the palace guard, the princess waits in the highest tower. Climb the twelve halls of ABSaras and reclaim the crown before dawn.',
   },
 ];
 
@@ -34,7 +34,7 @@ const CONQUEST_INTRO_SLIDES: StorySlide[] = [
     image: ART_ASSETS.conquestIntro,
     alt: 'A royal war council gathered around a candlelit parchment map of desert kingdoms',
     heading: 'The War Council',
-    body: 'While the Grand Vizier held ABSaras hostage, six rival realms tightened their grip on the desert roads, coastal straits, and northern iron mines. With the crown restored, your generals await orders.',
+    body: 'While the Grand Vizier held ABSaras hostage, eleven rival realms tightened their grip on the desert roads, coastal straits, and northern iron mines. With the crown restored, your generals await orders.',
   },
   {
     image: ART_ASSETS.conquestIntro,
@@ -213,7 +213,7 @@ export function StoryEnding({
             <p className="mt-2 text-sm leading-relaxed text-[#DFD1BF]">{ending.summary}</p>
             <p className="mt-2 text-xs text-[#B9A58E]">
               {summary.isFullRun
-                ? 'You completed all eight stages from the Sunken Cistern to the Dawn Sanctuary.'
+                ? 'You completed all twelve stages from the Sunken Cistern to the Dawn Sanctuary.'
                 : 'You defeated the Grand Vizier and rescued the princess. Start from Stage 1 to record a full-run time.'}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
@@ -431,7 +431,7 @@ export function ConquestEnding({
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-[#DFD1BF]">
             Every rival citadel from the turquoise strait of Hormuz to the sovereign walls of
-            Ctesiphon flies the banner of ABSaras. Advance to Empire Cycle {cycle + 1} with your
+            Ctesiphon and Persepolis flies the banner of ABSaras. Advance to Empire Cycle {cycle + 1} with your
             standing army and upgraded citadel to face a stronger coalition (+350 Gold, +100 Iron).
           </p>
 

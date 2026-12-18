@@ -178,6 +178,7 @@ export function BattleView({
   onToggleMute,
   onBattleEnd,
 }: BattleViewProps) {
+  const glRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<BattleEngine | null>(null);
   const onEndRef = useRef(onBattleEnd);
@@ -193,13 +194,19 @@ export function BattleView({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const engine = new BattleEngine(canvas, audio, config, {
-      onHudUpdate: (snap) => setHud(snap),
-      onBattleEnd: (outcome) => {
-        engine.stop();
-        onEndRef.current(outcome);
+    const engine = new BattleEngine(
+      canvas,
+      audio,
+      config,
+      {
+        onHudUpdate: (snap) => setHud(snap),
+        onBattleEnd: (outcome) => {
+          engine.stop();
+          onEndRef.current(outcome);
+        },
       },
-    });
+      glRef.current,
+    );
     engineRef.current = engine;
     engine.start();
     return () => {
@@ -430,13 +437,16 @@ export function BattleView({
 
       {/* Main 16:9 Battlefield Canvas */}
       <main className="relative flex min-h-0 flex-1 items-center justify-center bg-[#0E0A08] p-1 sm:p-2">
-        <canvas
-          ref={canvasRef}
-          width={ROOM_W}
-          height={ROOM_H}
-          className="aspect-video max-h-full max-w-full rounded-[2px] border border-[#34261D] bg-[#140F0C] shadow-2xl"
-          aria-label={`Siege battle against ${hud.kingdomName}`}
-        />
+        <div className="relative aspect-video max-h-full w-full max-w-full overflow-hidden rounded-[2px] border border-[#34261D] bg-[#140F0C] shadow-2xl">
+          <div ref={glRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+          <canvas
+            ref={canvasRef}
+            width={ROOM_W}
+            height={ROOM_H}
+            className="pointer-events-none relative z-10 block h-full w-full"
+            aria-label={`Siege battle against ${hud.kingdomName}`}
+          />
+        </div>
       </main>
 
       {/* Bottom Squad Deploy & Order Command Bar */}

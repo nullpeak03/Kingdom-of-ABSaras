@@ -88,6 +88,27 @@ const TERRAIN_PALETTE: Record<
     lip: '#C99864',
     skyTint: 'rgba(166, 38, 52, 0.18)',
   },
+  desert_ruin: {
+    veil: 'rgba(30, 18, 10, 0.28)',
+    groundTop: '#9A7248',
+    groundMid: '#63462C',
+    lip: '#D2A670',
+    skyTint: 'rgba(218, 152, 74, 0.12)',
+  },
+  garden: {
+    veil: 'rgba(12, 26, 20, 0.28)',
+    groundTop: '#567B48',
+    groundMid: '#364F2E',
+    lip: '#88B474',
+    skyTint: 'rgba(72, 152, 108, 0.14)',
+  },
+  snow: {
+    veil: 'rgba(16, 24, 34, 0.28)',
+    groundTop: '#B8C9D8',
+    groundMid: '#7A8E9E',
+    lip: '#E6F0F8',
+    skyTint: 'rgba(130, 180, 224, 0.14)',
+  },
 };
 
 export function renderBattle(ctx: CanvasRenderingContext2D, d: BattleRenderData): void {

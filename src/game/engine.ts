@@ -2,7 +2,13 @@ import { createEmptyBackdrops, loadBackdropImages, type BackdropKey } from './as
 import { GameAudio } from './audio';
 import { getStage } from './levels';
 import { RELIC_BY_ID } from './relics';
-import { renderGame } from './renderer';
+import { renderGame, type RenderContextData } from './renderer';
+import {
+  PlatformerVoxelRenderer,
+  drawPlatformerOverlay2D,
+  type PlatformerCameraMode,
+} from './voxel/platformerRenderer3d';
+import { afterDraw } from './voxel/voxelCore';
 import {
   SPELLS,
   STANCES,
@@ -449,7 +455,15 @@ export class GameEngine {
     cycleSpellPressed: false,
   };
 
-  constructor(canvas: HTMLCanvasElement, audio: GameAudio, callbacks: EngineCallbacks) {
+  private voxelRenderer: PlatformerVoxelRenderer | null = null;
+  private cancelAfterDraw: (() => void) | null = null;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    audio: GameAudio,
+    callbacks: EngineCallbacks,
+    webglContainer?: HTMLElement | null,
+  ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
     if (!context) {
@@ -459,7 +473,16 @@ export class GameEngine {
     this.audio = audio;
     this.callbacks = callbacks;
 
-    if (typeof Image !== 'undefined') {
+    if (webglContainer) {
+      const vr = new PlatformerVoxelRenderer(webglContainer);
+      if (vr.isReady()) {
+        this.voxelRenderer = vr;
+      } else {
+        vr.dispose();
+      }
+    }
+
+    if (typeof Image !== 'undefined' && !this.voxelRenderer) {
       loadBackdropImages((imgs) => {
         this.backdrops = imgs;
       });
@@ -481,6 +504,22 @@ export class GameEngine {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.cancelAfterDraw) {
+      this.cancelAfterDraw();
+      this.cancelAfterDraw = null;
+    }
+    if (this.voxelRenderer) {
+      this.voxelRenderer.dispose();
+      this.voxelRenderer = null;
+    }
+  }
+
+  public setCameraMode(mode: PlatformerCameraMode): void {
+    this.voxelRenderer?.setCameraMode(mode);
+  }
+
+  public getCameraMode(): PlatformerCameraMode {
+    return this.voxelRenderer?.getCameraMode() ?? 'side3d';
   }
 
   public setPaused(paused: boolean): void {
@@ -1536,7 +1575,15 @@ export class GameEngine {
     }
 
     this.render();
-    this.rafId = window.requestAnimationFrame(this.loop);
+    const glRenderer = this.voxelRenderer?.getRenderer();
+    if (glRenderer && this.voxelRenderer?.isSoftwareGl()) {
+      this.cancelAfterDraw = afterDraw(glRenderer, true, () => {
+        this.cancelAfterDraw = null;
+        this.loop(performance.now());
+      });
+    } else {
+      this.rafId = window.requestAnimationFrame(this.loop);
+    }
   };
 
   private consumeInput(): InputSnapshot {
@@ -5071,7 +5118,7 @@ export class GameEngine {
       promptY = this.player.y - 12;
     }
 
-    renderGame(this.ctx, {
+    const renderData: RenderContextData = {
       stage: this.stage,
       currentRoom: this.currentRoom,
       rooms: this.stage.rooms,
@@ -5125,6 +5172,14 @@ export class GameEngine {
       deathFade: this.player.action === 'dead' ? Math.min(1, this.deathTimer / 0.55) : 0,
       roomFade: this.roomFade,
       isSolidStatic: this.isSolidStatic,
-    });
+    };
+
+    if (this.voxelRenderer?.isReady()) {
+      this.voxelRenderer.render(renderData);
+      this.ctx.clearRect(0, 0, ROOM_W, ROOM_H);
+      drawPlatformerOverlay2D(this.ctx, renderData);
+    } else {
+      renderGame(this.ctx, renderData);
+    }
   }
 }

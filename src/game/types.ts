@@ -1,4 +1,5 @@
 import type { BackdropKey } from './assets';
+import type { KingdomState } from './cityTypes';
 import type { ConquestState, KingdomId } from './conquestTypes';
 
 export const TILE = 80;
@@ -24,7 +25,7 @@ export const PLAYER_CROUCH_H = 62;
 export const INITIAL_MAX_HP = 3;
 export const ABSOLUTE_MAX_HP = 8;
 
-export const STAGE_COUNT = 8;
+export const STAGE_COUNT = 12;
 export const REWIND_MAX_FRAMES = 180; // 3.0s at 60 Hz
 
 export type ScreenState =
@@ -36,6 +37,7 @@ export type ScreenState =
   | 'STORY_ENDING'
   | 'CONQUEST_INTRO'
   | 'CONQUEST_MAP'
+  | 'KINGDOM_BUILDER'
   | 'SIEGE_BATTLE'
   | 'CONQUEST_ENDING';
 
@@ -863,7 +865,8 @@ export type ChronicleKind =
   | 'battle'
   | 'diplomacy'
   | 'cycle'
-  | 'story';
+  | 'story'
+  | 'city';
 
 export interface ChronicleEntry {
   id: string;
@@ -881,7 +884,12 @@ export type BestiaryId =
   | 'cmd_alamut'
   | 'cmd_kerman'
   | 'cmd_samarkand'
-  | 'cmd_ctesiphon';
+  | 'cmd_ctesiphon'
+  | 'cmd_bam'
+  | 'cmd_shiraz'
+  | 'cmd_merv'
+  | 'cmd_bukhara'
+  | 'cmd_persepolis';
 
 export type BestiaryCategory = 'palace' | 'boss' | 'commander';
 
@@ -929,8 +937,8 @@ export interface PlayerProgression {
 }
 
 export interface SaveData {
-  version: 3;
-  highestUnlockedStage: number; // 0..7
+  version: 4;
+  highestUnlockedStage: number; // 0..11
   clearedStages: number[]; // indices cleared
   bestFullRunMs: number | null;
   stageRecords: Record<number, StageRecord>;
@@ -940,12 +948,14 @@ export interface SaveData {
   ngPlusRecords: Record<number, StageRecord>;
   ngPlusBestFullRunMs: number | null;
   conquest: ConquestState;
+  kingdom: KingdomState;
   codex: CodexData;
   progression: PlayerProgression;
   story: StoryState;
   muted: boolean;
   touchControlsMode: 'auto' | 'on' | 'off';
   showMiniMap: boolean;
+  campaignMode?: 'open' | 'classic';
 }
 
 export function roomKeyOf(rx: number, ry: number): string {

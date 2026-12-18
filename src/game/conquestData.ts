@@ -4,6 +4,8 @@ import type {
   BattleOutcome,
   ConquestBounty,
   ConquestState,
+  DecreeDef,
+  DecreeId,
   KingdomDef,
   KingdomId,
   KingdomRuntimeState,
@@ -104,13 +106,78 @@ export function applyStoryConquestModifiers(
   };
 }
 
+export const DECREES: DecreeDef[] = [
+  {
+    id: 'monopoly',
+    name: 'Silk Road Charter',
+    effectLabel: '+25% Gold Tribute',
+    description: 'Royal customs houses tax merchant caravans along every controlled highway.',
+    costGold: 90,
+    costIron: 0,
+  },
+  {
+    id: 'conscription',
+    name: 'Levied Vanguard',
+    effectLabel: '+12 Army Supply · -15% Upkeep',
+    description: 'Provincial governors supply grain and reserve billets for standing regiments.',
+    costGold: 80,
+    costIron: 15,
+  },
+  {
+    id: 'truce_edict',
+    name: 'Edict of Peace',
+    effectLabel: '+12 Morale · Clears Unrest',
+    description: 'Proclaims seasonal amnesty across all conquered provinces and lifts morale.',
+    costGold: 75,
+    costIron: 0,
+  },
+  {
+    id: 'smithy',
+    name: 'Imperial Forge Mandate',
+    effectLabel: '+30% Iron · +10% Army Atk',
+    description: 'Dedicates every smelter to tempered blades and heavy siege bolts.',
+    costGold: 100,
+    costIron: 10,
+  },
+];
+
+export function enactDecree(state: ConquestState, decreeId: DecreeId): ConquestState {
+  const def = DECREES.find((d) => d.id === decreeId);
+  if (!def || state.activeDecree === decreeId) return state;
+  if (state.gold < def.costGold || state.iron < def.costIron) return state;
+  const nextKingdoms = { ...state.kingdoms };
+  let morale = state.morale;
+  if (decreeId === 'truce_edict') {
+    morale = Math.min(100, morale + 12);
+    for (const id of KINGDOM_ORDER) {
+      if (nextKingdoms[id].owner === 'player' && nextKingdoms[id].unrestTurns > 0) {
+        nextKingdoms[id] = { ...nextKingdoms[id], unrestTurns: 0 };
+      }
+    }
+  }
+  return {
+    ...state,
+    gold: state.gold - def.costGold,
+    iron: state.iron - def.costIron,
+    morale,
+    kingdoms: nextKingdoms,
+    activeDecree: decreeId,
+    lastTurnEvent: `Enacted Royal Decree: ${def.name} (${def.effectLabel}).`,
+  };
+}
+
 const REGIONAL_WEATHER_POOLS: Record<KingdomId, WeatherKind[]> = {
   absaras: ['clear', 'wind_east', 'clear', 'dusk_rain'],
+  shiraz: ['clear', 'dusk_rain', 'wind_east', 'clear'],
   yazd: ['clear', 'sandstorm', 'scorching', 'wind_east', 'clear'],
   hormuz: ['dusk_rain', 'clear', 'wind_east', 'wind_west', 'dusk_rain'],
+  bam: ['sandstorm', 'scorching', 'clear', 'sandstorm', 'wind_west'],
   alamut: ['wind_west', 'dusk_rain', 'clear', 'wind_east', 'wind_west'],
+  bukhara: ['wind_west', 'dusk_rain', 'wind_east', 'clear'],
   kerman: ['scorching', 'sandstorm', 'clear', 'scorching', 'wind_west'],
+  merv: ['sandstorm', 'wind_east', 'clear', 'scorching'],
   samarkand: ['wind_east', 'clear', 'wind_west', 'sandstorm', 'clear'],
+  persepolis: ['scorching', 'clear', 'wind_west', 'sandstorm'],
   ctesiphon: ['clear', 'scorching', 'wind_west', 'dusk_rain', 'sandstorm'],
 };
 
@@ -275,11 +342,16 @@ export const UPGRADES: UpgradeDef[] = [
 
 export const KINGDOM_ORDER: KingdomId[] = [
   'absaras',
+  'shiraz',
   'alamut',
   'hormuz',
   'yazd',
+  'bukhara',
+  'bam',
   'kerman',
+  'merv',
   'samarkand',
+  'persepolis',
   'ctesiphon',
 ];
 
@@ -292,11 +364,10 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     title: 'Royal Capital',
     tier: 0,
     terrain: 'oasis',
-    /** Percentage coordinates */
-    mapX: 22,
+    mapX: 16,
     mapY: 48,
-    neighbors: ['alamut', 'yazd', 'hormuz'],
-    goldIncome: 110,
+    neighbors: ['alamut', 'yazd', 'shiraz'],
+    goldIncome: 115,
     ironIncome: 25,
     lootGold: 0,
     lootIron: 0,
@@ -308,15 +379,37 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     accentColor: '#B8292F',
     description: 'Your reclaimed sandstone citadel overlooking the western riverlands and desert roads.',
   },
+  shiraz: {
+    id: 'shiraz',
+    name: 'Gardens of Shiraz',
+    title: 'Cypress Valley',
+    tier: 1,
+    terrain: 'garden',
+    mapX: 28,
+    mapY: 66,
+    neighbors: ['absaras', 'yazd', 'hormuz'],
+    goldIncome: 105,
+    ironIncome: 15,
+    lootGold: 210,
+    lootIron: 35,
+    baseGateHp: 580,
+    baseGarrison: { swordsman: 6, archer: 3, shieldbearer: 1, cavalry: 0, catapult: 0 },
+    commanderName: 'Lady Parisa of Shiraz',
+    commanderHp: 170,
+    bannerColor: '#3A7D56',
+    accentColor: '#F0D07A',
+    unlockNote: 'Lush orchards & silk weavers (+105 Gold/turn)',
+    description: 'A terraced rose-and-cypress valley guarding the sunlit highway to the southern strait.',
+  },
   yazd: {
     id: 'yazd',
     name: 'Oasis of Yazd',
     title: 'Caravan Crossroads',
     tier: 1,
     terrain: 'oasis',
-    mapX: 48,
+    mapX: 40,
     mapY: 46,
-    neighbors: ['absaras', 'alamut', 'hormuz', 'kerman', 'samarkand'],
+    neighbors: ['absaras', 'alamut', 'shiraz', 'hormuz', 'kerman', 'bukhara'],
     goldIncome: 95,
     ironIncome: 20,
     lootGold: 220,
@@ -336,9 +429,9 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     title: 'Turquoise Strait',
     tier: 1,
     terrain: 'coast',
-    mapX: 47,
-    mapY: 67,
-    neighbors: ['absaras', 'yazd', 'kerman'],
+    mapX: 44,
+    mapY: 74,
+    neighbors: ['shiraz', 'yazd', 'bam'],
     goldIncome: 130,
     ironIncome: 15,
     lootGold: 260,
@@ -352,15 +445,37 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     unlockNote: 'Rich coastal tribute (+130 Gold/turn)',
     description: 'A bustling harbor defended by sharp-eyed corsair archers and sea-wall gates.',
   },
+  bam: {
+    id: 'bam',
+    name: 'Citadel of Bam',
+    title: 'Adobe Dunes',
+    tier: 2,
+    terrain: 'desert_ruin',
+    mapX: 60,
+    mapY: 70,
+    neighbors: ['hormuz', 'kerman', 'persepolis'],
+    goldIncome: 115,
+    ironIncome: 35,
+    lootGold: 300,
+    lootIron: 65,
+    baseGateHp: 800,
+    baseGarrison: { swordsman: 8, archer: 5, shieldbearer: 3, cavalry: 1, catapult: 0 },
+    commanderName: 'Sheikh Arash',
+    commanderHp: 235,
+    bannerColor: '#B56B2D',
+    accentColor: '#F5D08A',
+    unlockNote: 'Ancient mud-brick bastion (+115 Gold, +35 Iron/turn)',
+    description: 'A sprawling sun-baked fortress rising from sweeping saffron dunes near the southern sea.',
+  },
   alamut: {
     id: 'alamut',
     name: 'Fortress of Alamut',
     title: 'Northern Peaks',
     tier: 2,
     terrain: 'mountain',
-    mapX: 32,
-    mapY: 29,
-    neighbors: ['absaras', 'yazd', 'samarkand'],
+    mapX: 28,
+    mapY: 26,
+    neighbors: ['absaras', 'yazd', 'bukhara'],
     goldIncome: 100,
     ironIncome: 45,
     lootGold: 310,
@@ -372,7 +487,29 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     bannerColor: '#5B3548',
     accentColor: '#DF9BB7',
     unlockNote: 'Highland ironworks (+45 Iron/turn)',
-    description: 'A high crag citadel flanking the northern sea, manned by swift mountain skirmishers.',
+    description: 'A high crag citadel flanking the northern ridge, manned by swift mountain skirmishers.',
+  },
+  bukhara: {
+    id: 'bukhara',
+    name: 'Peaks of Bukhara',
+    title: 'Frost Pass',
+    tier: 2,
+    terrain: 'snow',
+    mapX: 48,
+    mapY: 18,
+    neighbors: ['alamut', 'yazd', 'samarkand', 'merv'],
+    goldIncome: 110,
+    ironIncome: 55,
+    lootGold: 330,
+    lootIron: 95,
+    baseGateHp: 880,
+    baseGarrison: { swordsman: 8, archer: 5, shieldbearer: 4, cavalry: 1, catapult: 0 },
+    commanderName: 'Atabeg Timur',
+    commanderHp: 265,
+    bannerColor: '#3E5E7A',
+    accentColor: '#CFE6F7',
+    unlockNote: 'Silver-ore high mines (+55 Iron/turn)',
+    description: 'A snow-dusted citadel guarding the icy mountain road between Alamut and Samarkand.',
   },
   kerman: {
     id: 'kerman',
@@ -380,13 +517,13 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     title: 'Copper Escarpment',
     tier: 2,
     terrain: 'foundry',
-    mapX: 69,
-    mapY: 46,
-    neighbors: ['yazd', 'hormuz', 'ctesiphon'],
-    goldIncome: 90,
-    ironIncome: 75,
-    lootGold: 340,
-    lootIron: 140,
+    mapX: 59,
+    mapY: 48,
+    neighbors: ['yazd', 'bam', 'merv', 'persepolis'],
+    goldIncome: 95,
+    ironIncome: 80,
+    lootGold: 350,
+    lootIron: 145,
     baseGateHp: 940,
     baseGarrison: { swordsman: 7, archer: 5, shieldbearer: 6, cavalry: 1, catapult: 0 },
     commanderName: 'Warden Kaveh',
@@ -396,27 +533,71 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     unlockNote: 'Unlocks Siege Catapult recruitment',
     description: 'Armored mountain foundries rich in iron ore and defended by dense shield walls.',
   },
+  merv: {
+    id: 'merv',
+    name: 'Oasis of Merv',
+    title: 'Queen of Cities',
+    tier: 3,
+    terrain: 'steppe',
+    mapX: 72,
+    mapY: 36,
+    neighbors: ['bukhara', 'kerman', 'samarkand', 'ctesiphon', 'persepolis'],
+    goldIncome: 155,
+    ironIncome: 50,
+    lootGold: 410,
+    lootIron: 105,
+    baseGateHp: 1020,
+    baseGarrison: { swordsman: 9, archer: 7, shieldbearer: 5, cavalry: 3, catapult: 0 },
+    commanderName: 'Vizier-General Nader',
+    commanderHp: 320,
+    bannerColor: '#4E6B3A',
+    accentColor: '#E9C66B',
+    unlockNote: 'Silk Road libraries (+155 Gold/turn)',
+    description: 'A legendary walled crossroads of libraries and armored horse-guards on the eastern steppe.',
+  },
   samarkand: {
     id: 'samarkand',
     name: 'Citadel of Samarkand',
     title: 'Steppe Gateway',
     tier: 3,
     terrain: 'steppe',
-    mapX: 61,
-    mapY: 20,
-    neighbors: ['alamut', 'yazd', 'ctesiphon'],
-    goldIncome: 145,
+    mapX: 68,
+    mapY: 16,
+    neighbors: ['bukhara', 'merv', 'ctesiphon'],
+    goldIncome: 150,
     ironIncome: 50,
-    lootGold: 420,
-    lootIron: 110,
-    baseGateHp: 1050,
+    lootGold: 430,
+    lootIron: 115,
+    baseGateHp: 1080,
     baseGarrison: { swordsman: 9, archer: 7, shieldbearer: 4, cavalry: 4, catapult: 0 },
     commanderName: 'Khan Farhad',
-    commanderHp: 330,
+    commanderHp: 335,
     bannerColor: '#36547A',
     accentColor: '#9EC5F2',
     unlockNote: 'Unlocks Savaran Cavalry recruitment',
     description: 'Domed jewel of the northern pass, renowned for thunderous armored lancers.',
+  },
+  persepolis: {
+    id: 'persepolis',
+    name: 'Ruins of Persepolis',
+    title: 'Hall of Columns',
+    tier: 3,
+    terrain: 'imperial',
+    mapX: 80,
+    mapY: 60,
+    neighbors: ['bam', 'kerman', 'merv', 'ctesiphon'],
+    goldIncome: 175,
+    ironIncome: 65,
+    lootGold: 480,
+    lootIron: 140,
+    baseGateHp: 1180,
+    baseGarrison: { swordsman: 10, archer: 8, shieldbearer: 6, cavalry: 3, catapult: 1 },
+    commanderName: 'Satrap Cyrus',
+    commanderHp: 375,
+    bannerColor: '#8B3A2B',
+    accentColor: '#F5C45E',
+    unlockNote: 'Ancient royal treasury (+175 Gold, +65 Iron/turn)',
+    description: 'Towering ceremonial terraces of fluted limestone guarded by disciplined Immortal veterans.',
   },
   ctesiphon: {
     id: 'ctesiphon',
@@ -424,21 +605,21 @@ export const KINGDOMS: Record<KingdomId, KingdomDef> = {
     title: 'Sovereign Seat',
     tier: 4,
     terrain: 'imperial',
-    mapX: 84,
-    mapY: 25,
-    neighbors: ['samarkand', 'kerman'],
-    goldIncome: 220,
-    ironIncome: 95,
-    lootGold: 650,
-    lootIron: 200,
-    baseGateHp: 1450,
+    mapX: 88,
+    mapY: 30,
+    neighbors: ['samarkand', 'merv', 'persepolis'],
+    goldIncome: 230,
+    ironIncome: 100,
+    lootGold: 680,
+    lootIron: 210,
+    baseGateHp: 1480,
     baseGarrison: { swordsman: 12, archer: 9, shieldbearer: 7, cavalry: 5, catapult: 2 },
     commanderName: 'Emperor Khosrow',
-    commanderHp: 460,
+    commanderHp: 465,
     bannerColor: '#7A1F28',
     accentColor: '#F2C16B',
     unlockNote: 'Final rival realm — completes Empire Cycle',
-    description: 'The towering eastern imperial fortress. Shatter its gates to unite the entire realm.',
+    description: 'The towering eastern imperial fortress. Shatter its gates to unite all twelve realms.',
   },
 };
 
@@ -464,8 +645,8 @@ export function usedSupply(a: ArmyCounts): number {
   return UNIT_ORDER.reduce((sum, k) => sum + (a[k] || 0) * UNITS[k].supply, 0);
 }
 
-export function maxSupply(upgrades: UpgradeLevels): number {
-  return 24 + (upgrades.barracks - 1) * 18;
+export function maxSupply(upgrades: UpgradeLevels, extraSupply = 0, activeDecree: DecreeId | null = null): number {
+  return 24 + (upgrades.barracks - 1) * 18 + extraSupply + (activeDecree === 'conscription' ? 12 : 0);
 }
 
 export function upgradeCost(key: UpgradeKey, currentLevel: number): { gold: number; iron: number } {
@@ -525,13 +706,16 @@ export function getTurnIncome(state: ConquestState): {
     }
   }
   const mult = 1 + (state.upgrades.treasury - 1) * 0.3;
-  const grossGold = Math.round(gold * mult);
-  const upkeepGold = getArmyUpkeep(state.army);
+  const goldDecree = state.activeDecree === 'monopoly' ? 1.25 : 1;
+  const ironDecree = state.activeDecree === 'smithy' ? 1.3 : 1;
+  const upkeepDecree = state.activeDecree === 'conscription' ? 0.85 : 1;
+  const grossGold = Math.round(gold * mult * goldDecree);
+  const upkeepGold = Math.round(getArmyUpkeep(state.army) * upkeepDecree);
   return {
     grossGold,
     upkeepGold,
     gold: grossGold - upkeepGold,
-    iron: Math.round(iron * mult),
+    iron: Math.round(iron * mult * ironDecree),
   };
 }
 
@@ -539,12 +723,20 @@ export function getAttackMultiplier(
   upgrades: UpgradeLevels,
   relicCount: number,
   morale = 60,
+  cityAtkBonusPct = 0,
+  activeDecree: DecreeId | null = null,
 ): number {
-  return (1 + (upgrades.armory - 1) * 0.15) * (1 + relicCount * 0.02) * getMoraleMultiplier(morale);
+  const decreeMult = activeDecree === 'smithy' ? 1.1 : 1;
+  return (
+    (1 + (upgrades.armory - 1) * 0.15 + cityAtkBonusPct / 100) *
+    (1 + relicCount * 0.02) *
+    getMoraleMultiplier(morale) *
+    decreeMult
+  );
 }
 
-export function getHpMultiplier(upgrades: UpgradeLevels): number {
-  return 1 + (upgrades.shieldsmith - 1) * 0.15;
+export function getHpMultiplier(upgrades: UpgradeLevels, cityHpBonusPct = 0): number {
+  return 1 + (upgrades.shieldsmith - 1) * 0.15 + cityHpBonusPct / 100;
 }
 
 export function getArmyPower(a: ArmyCounts, atkMult = 1, hpMult = 1): number {
@@ -686,14 +878,14 @@ export function completeBounty(
   };
 }
 
-export function createInitialConquestState(unlocked = false, relicBonusGold = 0): ConquestState {
+export function createInitialConquestState(unlocked = true, relicBonusGold = 0): ConquestState {
   return {
     unlocked,
     hasSeenIntro: false,
     cycle: 1,
     turn: 1,
-    gold: 380 + relicBonusGold,
-    iron: 65,
+    gold: 460 + relicBonusGold,
+    iron: 85,
     morale: 78,
     lastFeastTurn: 0,
     army: {
@@ -746,7 +938,17 @@ export function buildBattleConfig(
   kingdomId: KingdomId,
   relicCount: number,
   isDefense: boolean,
-  kingSkillBonus?: { bonusHp?: number; attackMult?: number; ashOathFirstBattle?: boolean },
+  kingSkillBonus?: {
+    bonusHp?: number;
+    attackMult?: number;
+    ashOathFirstBattle?: boolean;
+    cityAtkBonusPct?: number;
+    cityHpBonusPct?: number;
+    cityDefense?: number;
+    cityWallCount?: number;
+    cityTowerCount?: number;
+    medicBonusPct?: number;
+  },
 ): BattleConfig {
   const def = KINGDOMS[kingdomId];
   const runtime = state.kingdoms[kingdomId];
@@ -767,6 +969,11 @@ export function buildBattleConfig(
     kingSkillBonus?.ashOathFirstBattle && state.totalBattlesWon + state.totalBattlesLost === 0
       ? 1.1
       : 1;
+  const cityDefense = Math.max(0, kingSkillBonus?.cityDefense ?? 0);
+  const cityWallCount = Math.max(0, kingSkillBonus?.cityWallCount ?? 0);
+  const cityTowerCount = Math.max(0, kingSkillBonus?.cityTowerCount ?? 0);
+  const medicBonusPct = Math.max(0, Math.min(50, kingSkillBonus?.medicBonusPct ?? 0));
+  const gateFortifyBonus = Math.round(cityDefense * (isDefense ? 4.2 : 1.5));
 
   return {
     kingdomId,
@@ -781,22 +988,34 @@ export function buildBattleConfig(
     cycle: state.cycle,
     playerArmy: cloneArmy(state.army),
     enemyGarrison,
-    playerGateHp: 1100 + (state.upgrades.shieldsmith - 1) * 250,
+    playerGateHp: 1100 + (state.upgrades.shieldsmith - 1) * 250 + gateFortifyBonus,
     enemyGateHp: Math.round(def.baseGateHp * (isDefense ? 0.75 : 1) * cycleMult * sabotageMult),
-    attackMult: getAttackMultiplier(state.upgrades, relicCount, state.morale) * ashOathMult,
-    hpMult: getHpMultiplier(state.upgrades),
+    attackMult:
+      getAttackMultiplier(
+        state.upgrades,
+        relicCount,
+        state.morale,
+        kingSkillBonus?.cityAtkBonusPct ?? 0,
+        state.activeDecree,
+      ) * ashOathMult,
+    hpMult: getHpMultiplier(state.upgrades, kingSkillBonus?.cityHpBonusPct ?? 0),
     kingMaxHp: 220 + (state.upgrades.shieldsmith - 1) * 35 + (kingSkillBonus?.bonusHp ?? 0),
     kingAttackMult: (kingSkillBonus?.attackMult ?? 1) * ashOathMult,
     relicBonusPct: relicCount * 2,
     playerStartMorale: Math.max(25, Math.min(100, state.morale)),
     enemyStartMorale,
     sabotaged: !isDefense && runtime.sabotaged,
+    cityDefense,
+    cityWallCount,
+    cityTowerCount,
+    medicBonusPct,
   };
 }
 
 export function autoResolveBattle(config: BattleConfig): BattleOutcome {
   const def = KINGDOMS[config.kingdomId];
-  const playerPower = getArmyPower(config.playerArmy, config.attackMult, config.hpMult) + 45; // King's presence
+  const fortBonus = (config.cityDefense ?? 0) * (config.isDefense ? 0.42 : 0.1) + (config.cityTowerCount ?? 0) * 14;
+  const playerPower = getArmyPower(config.playerArmy, config.attackMult, config.hpMult) + 45 + fortBonus; // King's presence + city fortifications
   const enemyPower =
     getArmyPower(config.enemyGarrison, 1 + (config.cycle - 1) * 0.12, 1 + (config.cycle - 1) * 0.12) +
     Math.round(config.enemyGateHp * 0.045);
@@ -812,11 +1031,12 @@ export function autoResolveBattle(config: BattleConfig): BattleOutcome {
   const rawLossFrac = victory
     ? Math.max(0.06, Math.min(0.62, 0.52 / Math.max(0.7, ratio * ratio)))
     : Math.max(0.55, Math.min(0.88, 0.85 - ratio * 0.25));
+  const recoveryRate = Math.min(0.78, 0.35 + (config.medicBonusPct ?? 0) / 100);
 
   for (const k of UNIT_ORDER) {
     const count = deployed[k];
     const fallen = Math.min(count, Math.round(count * rawLossFrac));
-    const rec = Math.round(fallen * 0.35);
+    const rec = Math.round(fallen * recoveryRate);
     survivingField[k] = count - fallen;
     recovered[k] = rec;
     lost[k] = fallen - rec;

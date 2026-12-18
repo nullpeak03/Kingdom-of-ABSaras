@@ -1,18 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BattleView } from './components/BattleView';
+import { CloudLeaderboardModal, type CloudModalTab } from './components/CloudLeaderboardModal';
 import { ConquestMap } from './components/ConquestMap';
 import { DialogueModal } from './components/DialogueModal';
 import { GameHud } from './components/GameHud';
 import { PauseModal, StageClearModal } from './components/GameModals';
+import { KingdomBuilderView } from './components/KingdomBuilderView';
 import { RoyalCodexModal, type CodexTab } from './components/RoyalCodexModal';
 import { SkillTreeModal } from './components/SkillTreeModal';
 import { ConquestEnding, ConquestIntro, StoryEnding, StoryIntro } from './components/StoryOverlay';
 import { TitleMenu } from './components/TitleMenu';
 import { TouchControls, type TouchAction } from './components/TouchControls';
+import { auth, googleProvider } from './firebase';
 import { GameAudio } from './game/audio';
+import { loadSavedDisplayName, submitSpeedrunRecord } from './game/cloudSync';
 import { BESTIARY_ENTRIES, commanderBestiaryId } from './game/bestiaryData';
+import {
+  BUILDINGS,
+  FESTIVAL_COST,
+  OFFICIALS,
+  advanceKingdomDay,
+  canAffordCost,
+  canMoveBuildingAt,
+  canPlaceBuildingAt,
+  ensureCity,
+  getBuildCostMult,
+  getCityFortification,
+  getEffectiveCost,
+  getEmpireCityBonuses,
+  getOfficialUpgradeCost,
+  getUpgradeCost,
+} from './game/cityData';
+import type { CityBuildingType, KingdomState, OfficialId, TaxRate } from './game/cityTypes';
 import { WEATHER_INFO } from './game/codexData';
 import {
+  DECREES,
   KINGDOMS,
   RIVAL_KINGDOMS,
   UNITS,
@@ -25,6 +48,7 @@ import {
   completeBounty,
   countConqueredRivals,
   demandTribute,
+  enactDecree,
   getDiplomacyCosts,
   holdFeast,
   isUnitUnlocked,
@@ -40,6 +64,7 @@ import {
 import type {
   BattleConfig,
   BattleOutcome,
+  DecreeId,
   KingdomId,
   UnitClass,
   UpgradeKey,
@@ -51,7 +76,9 @@ import {
   type DialogueChoiceDef,
 } from './game/dialogueData';
 import { GameEngine } from './game/engine';
+import type { PlatformerCameraMode } from './game/voxel/platformerRenderer3d';
 import { getStage } from './game/levels';
+import { evaluateRoyalQuests, getQuestById, type QuestTargetMode } from './game/quests';
 import { getStageRelics } from './game/relics';
 import {
   ENEMY_XP_REWARDS,
@@ -161,7 +188,20 @@ export default function App() {
   }>({ open: false, tab: 'relics' });
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [activeDialogue, setActiveDialogue] = useState<DialogueId | null>(null);
+  const [activeCityId, setActiveCityId] = useState<KingdomId>('absaras');
+  const [cameraMode, setCameraMode] = useState<PlatformerCameraMode>('side3d');
+  const [cityUndoCount, setCityUndoCount] = useState(0);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudModal, setCloudModal] = useState<{ open: boolean; tab: CloudModalTab }>({
+    open: false,
+    tab: 'cloud',
+  });
+  const cityUndoRef = useRef<
+    Array<{ conquestGold: number; conquestIron: number; kingdom: KingdomState }>
+  >([]);
 
+  const webglHostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const audioRef = useRef<GameAudio | null>(null);
@@ -188,6 +228,31 @@ export default function App() {
 
   const activeDialogueRef = useRef<DialogueId | null>(activeDialogue);
   activeDialogueRef.current = activeDialogue;
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setAuthUser(nextUser);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  const openCloudModal = useCallback((tab: CloudModalTab) => {
+    audioRef.current?.unlock();
+    setCloudModal({ open: true, tab });
+  }, []);
+
+  const closeCloudModal = useCallback(() => {
+    setCloudModal((prev) => (prev.open ? { ...prev, open: false } : prev));
+  }, []);
+
+  const handleSignIn = useCallback(async () => {
+    await signInWithPopup(auth, googleProvider);
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    await signOut(auth);
+  }, []);
 
   const openCodex = useCallback((tab: CodexTab = 'relics', kingdomId?: KingdomId) => {
     setCodexModal({ open: true, tab, kingdomId });
@@ -390,6 +455,7 @@ export default function App() {
       screen === 'STORY_ENDING' ||
       screen === 'CONQUEST_INTRO' ||
       screen === 'CONQUEST_MAP' ||
+      screen === 'KINGDOM_BUILDER' ||
       screen === 'SIEGE_BATTLE' ||
       screen === 'CONQUEST_ENDING';
     audio.setAmbienceActive(active);
@@ -400,6 +466,8 @@ export default function App() {
       audio.setMood('cistern');
     } else if (screen === 'STORY_ENDING') {
       audio.setMood('sanctum');
+    } else if (screen === 'KINGDOM_BUILDER') {
+      audio.setMood('gardens');
     } else if (
       screen === 'CONQUEST_INTRO' ||
       screen === 'CONQUEST_MAP' ||
@@ -470,7 +538,10 @@ export default function App() {
     const audio = audioRef.current;
     if (!canvas || !audio) return;
 
-    const engine = new GameEngine(canvas, audio, {
+    const engine = new GameEngine(
+      canvas,
+      audio,
+      {
       onHudUpdate: (snapshot) => {
         setHud(snapshot);
       },
@@ -711,6 +782,19 @@ export default function App() {
         persistSaveData(updated);
         saveRef.current = updated;
         setSave(updated);
+        const signedInUser = auth.currentUser;
+        if (
+          isFullRunRef.current &&
+          isNewBestFullRun &&
+          signedInUser?.emailVerified &&
+          bestFullRunMs !== null &&
+          bestFullRunMs >= 10000
+        ) {
+          const runnerName = loadSavedDisplayName(signedInUser.displayName);
+          void submitSpeedrunRecord(signedInUser.uid, runnerName, updated).catch(() => {
+            // Non-blocking background submission; structured error already logged by handleFirestoreError.
+          });
+        }
         setRunComplete({
           totalElapsedMs: isFullRunRef.current ? totalElapsedMs : stageElapsedMs,
           totalDeaths: isFullRunRef.current ? totalDeaths : stageDeaths,
@@ -732,7 +816,9 @@ export default function App() {
         });
         setScreen('STORY_ENDING');
       },
-    });
+      },
+      webglHostRef.current,
+    );
 
     engineRef.current = engine;
     const launch: PendingLaunch = pendingStageLaunch ?? {
@@ -764,6 +850,7 @@ export default function App() {
       collectedRelics: saveRef.current.collectedRelics,
     });
     engine.setShowMiniMap(saveRef.current.showMiniMap);
+    engine.setCameraMode(cameraMode);
     engine.setPaused(screenRef.current !== 'PLAYING' || activeDialogueRef.current !== null);
     engine.start();
 
@@ -906,8 +993,10 @@ export default function App() {
 
   const handleOpenConquest = useCallback(() => {
     audioRef.current?.unlock();
+    const cur = saveRef.current;
+    if ((cur.campaignMode ?? 'open') === 'classic' && !cur.conquest.unlocked) return;
     setLastBattleOutcome(null);
-    if (!saveRef.current.conquest.hasSeenIntro) {
+    if (!cur.conquest.hasSeenIntro) {
       setScreen('CONQUEST_INTRO');
     } else {
       setScreen('CONQUEST_MAP');
@@ -928,16 +1017,671 @@ export default function App() {
     setScreen('CONQUEST_MAP');
   }, []);
 
+  const handleToggleCameraMode = useCallback(() => {
+    setCameraMode((prev) => {
+      const next: PlatformerCameraMode = prev === 'side3d' ? 'angled3d' : 'side3d';
+      engineRef.current?.setCameraMode(next);
+      return next;
+    });
+  }, []);
+
+  const handleOpenKingdomBuilder = useCallback((cityId?: KingdomId) => {
+    audioRef.current?.unlock();
+    if (cityId && saveRef.current.conquest.kingdoms[cityId]?.owner === 'player') {
+      setActiveCityId(cityId);
+    } else {
+      setActiveCityId('absaras');
+    }
+    setSave((prev) => {
+      const targetId =
+        cityId && prev.conquest.kingdoms[cityId]?.owner === 'player' ? cityId : 'absaras';
+      if (prev.kingdom.cities[targetId]) return prev;
+      const next: SaveData = {
+        ...prev,
+        kingdom: {
+          ...prev.kingdom,
+          cities: { ...prev.kingdom.cities, [targetId]: ensureCity(prev.kingdom, targetId) },
+        },
+      };
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+    setScreen('KINGDOM_BUILDER');
+  }, []);
+
+  const pushCityUndo = useCallback((prev: SaveData) => {
+    const stack = cityUndoRef.current;
+    if (stack.length > 0 && stack[stack.length - 1].kingdom === prev.kingdom) return;
+    stack.push({
+      conquestGold: prev.conquest.gold,
+      conquestIron: prev.conquest.iron,
+      kingdom: prev.kingdom,
+    });
+    if (stack.length > 15) stack.shift();
+    setCityUndoCount(stack.length);
+  }, []);
+
+  const clearCityUndo = useCallback(() => {
+    if (cityUndoRef.current.length === 0) return;
+    cityUndoRef.current = [];
+    setCityUndoCount(0);
+  }, []);
+
+  const handlePlaceBuilding = useCallback(
+    (cityId: KingdomId, type: CityBuildingType, gx: number, gz: number, rotation: 0 | 1 | 2 | 3) => {
+      audioRef.current?.unlock();
+      setSave((prev) => {
+        const city = ensureCity(prev.kingdom, cityId);
+        const check = canPlaceBuildingAt(city, type, gx, gz);
+        if (!check.ok) return prev;
+        const cost = getEffectiveCost(BUILDINGS[type].cost, getBuildCostMult(prev.kingdom.officials));
+        if (!canAffordCost(prev.conquest.gold, prev.conquest.iron, prev.kingdom, cost)) return prev;
+        pushCityUndo(prev);
+        const placed = {
+          id: `${type}_${gx}_${gz}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          type,
+          gx,
+          gz,
+          level: 1,
+          rotation,
+          builtDay: prev.kingdom.day,
+        };
+        const nextCity = { ...city, buildings: [...city.buildings, placed] };
+        const next: SaveData = {
+          ...prev,
+          conquest: {
+            ...prev.conquest,
+            gold: prev.conquest.gold - cost.gold,
+            iron: prev.conquest.iron - cost.iron,
+          },
+          kingdom: {
+            ...prev.kingdom,
+            timber: prev.kingdom.timber - cost.timber,
+            stone: prev.kingdom.stone - cost.stone,
+            buildingsConstructed: (prev.kingdom.buildingsConstructed ?? 0) + 1,
+            cities: { ...prev.kingdom.cities, [cityId]: nextCity },
+            lastEvent: `Constructed ${BUILDINGS[type].name} in ${KINGDOMS[cityId].name}.`,
+          },
+        };
+        audioRef.current?.buildPlace();
+        saveRef.current = next;
+        persistSaveData(next);
+        return next;
+      });
+    },
+    [pushCityUndo],
+  );
+
+  const handleMoveBuilding = useCallback(
+    (cityId: KingdomId, buildingId: string, gx: number, gz: number) => {
+      audioRef.current?.unlock();
+      setSave((prev) => {
+        const city = ensureCity(prev.kingdom, cityId);
+        const idx = city.buildings.findIndex((b) => b.id === buildingId);
+        if (idx < 0) return prev;
+        const b = city.buildings[idx];
+        if (b.gx === gx && b.gz === gz) return prev;
+        if (!canMoveBuildingAt(city, buildingId, gx, gz).ok) return prev;
+        pushCityUndo(prev);
+        const nextBuildings = [...city.buildings];
+        nextBuildings[idx] = { ...b, gx, gz };
+        const next: SaveData = {
+          ...prev,
+          kingdom: {
+            ...prev.kingdom,
+            cities: { ...prev.kingdom.cities, [cityId]: { ...city, buildings: nextBuildings } },
+            lastEvent: `Relocated ${BUILDINGS[b.type].name} in ${KINGDOMS[cityId].name}.`,
+          },
+        };
+        audioRef.current?.buildMove();
+        saveRef.current = next;
+        persistSaveData(next);
+        return next;
+      });
+    },
+    [pushCityUndo],
+  );
+
+  const handleUndoCityAction = useCallback(() => {
+    audioRef.current?.unlock();
+    const stack = cityUndoRef.current;
+    if (stack.length === 0) return;
+    const snap = stack.pop();
+    setCityUndoCount(stack.length);
+    if (!snap) return;
+    setSave((prev) => {
+      const next: SaveData = {
+        ...prev,
+        conquest: {
+          ...prev.conquest,
+          gold: snap.conquestGold,
+          iron: snap.conquestIron,
+        },
+        kingdom: {
+          ...snap.kingdom,
+          lastEvent: 'Undid last city build action.',
+        },
+      };
+      audioRef.current?.buildMove();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleUpgradeBuilding = useCallback(
+    (cityId: KingdomId, buildingId: string) => {
+      audioRef.current?.unlock();
+      setSave((prev) => {
+        const city = ensureCity(prev.kingdom, cityId);
+        const idx = city.buildings.findIndex((b) => b.id === buildingId);
+        if (idx < 0) return prev;
+        const b = city.buildings[idx];
+        const def = BUILDINGS[b.type];
+        if (b.level >= def.maxLevel) return prev;
+        const cost = getUpgradeCost(b.type, b.level, prev.kingdom.officials);
+        if (!canAffordCost(prev.conquest.gold, prev.conquest.iron, prev.kingdom, cost)) return prev;
+        pushCityUndo(prev);
+        const nextBuildings = [...city.buildings];
+        nextBuildings[idx] = { ...b, level: b.level + 1 };
+        const next: SaveData = {
+          ...prev,
+          conquest: {
+            ...prev.conquest,
+            gold: prev.conquest.gold - cost.gold,
+            iron: prev.conquest.iron - cost.iron,
+          },
+          kingdom: {
+            ...prev.kingdom,
+            timber: prev.kingdom.timber - cost.timber,
+            stone: prev.kingdom.stone - cost.stone,
+            cities: { ...prev.kingdom.cities, [cityId]: { ...city, buildings: nextBuildings } },
+            lastEvent: `Upgraded ${def.name} to Level ${b.level + 1}.`,
+          },
+        };
+        audioRef.current?.buildUpgrade();
+        saveRef.current = next;
+        persistSaveData(next);
+        return next;
+      });
+    },
+    [pushCityUndo],
+  );
+
+  const handleDemolishBuilding = useCallback(
+    (cityId: KingdomId, buildingId: string) => {
+      audioRef.current?.unlock();
+      setSave((prev) => {
+        const city = ensureCity(prev.kingdom, cityId);
+        const target = city.buildings.find((b) => b.id === buildingId);
+        if (!target) return prev;
+        const def = BUILDINGS[target.type];
+        if (def.cannotDemolish) return prev;
+        pushCityUndo(prev);
+        const refundGold = Math.floor(def.cost.gold * 0.5);
+        const refundIron = Math.floor(def.cost.iron * 0.5);
+        const refundTimber = Math.floor(def.cost.timber * 0.5);
+        const refundStone = Math.floor(def.cost.stone * 0.5);
+        const next: SaveData = {
+          ...prev,
+          conquest: {
+            ...prev.conquest,
+            gold: prev.conquest.gold + refundGold,
+            iron: prev.conquest.iron + refundIron,
+          },
+          kingdom: {
+            ...prev.kingdom,
+            timber: prev.kingdom.timber + refundTimber,
+            stone: prev.kingdom.stone + refundStone,
+            cities: {
+              ...prev.kingdom.cities,
+              [cityId]: { ...city, buildings: city.buildings.filter((b) => b.id !== buildingId) },
+            },
+            lastEvent: `Demolished ${def.name} (50% materials salvaged).`,
+          },
+        };
+        audioRef.current?.buildDemolish();
+        saveRef.current = next;
+        persistSaveData(next);
+        return next;
+      });
+    },
+    [pushCityUndo],
+  );
+
+  const handleSetTaxRate = useCallback((cityId: KingdomId, rate: TaxRate) => {
+    setSave((prev) => {
+      const city = ensureCity(prev.kingdom, cityId);
+      if (city.taxRate === rate) return prev;
+      const next: SaveData = {
+        ...prev,
+        kingdom: {
+          ...prev.kingdom,
+          cities: { ...prev.kingdom.cities, [cityId]: { ...city, taxRate: rate } },
+          lastEvent: `Set ${KINGDOMS[cityId].name} tax rate to ${rate}.`,
+        },
+      };
+      audioRef.current?.plateClick();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleHireOfficial = useCallback((id: OfficialId) => {
+    audioRef.current?.unlock();
+    setSave((prev) => {
+      const def = OFFICIALS[id];
+      const existing = prev.kingdom.officials.find((o) => o.id === id);
+      if (!existing || existing.hired || prev.conquest.gold < def.hireCostGold) return prev;
+      const next: SaveData = {
+        ...prev,
+        conquest: { ...prev.conquest, gold: prev.conquest.gold - def.hireCostGold },
+        kingdom: {
+          ...prev.kingdom,
+          officials: prev.kingdom.officials.map((o) =>
+            o.id === id ? { ...o, hired: true, level: 1 } : o,
+          ),
+          lastEvent: `Appointed ${def.holderName} as ${def.office}.`,
+        },
+        codex: withChronicleEntry(
+          prev.codex,
+          'city',
+          `Kingdom Day ${prev.kingdom.day}`,
+          `Appointed ${def.office}`,
+          `${def.holderName} joined the royal court (${def.effectLabel}).`,
+        ),
+      };
+      audioRef.current?.diplomacySeal();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handlePromoteOfficial = useCallback((id: OfficialId) => {
+    audioRef.current?.unlock();
+    setSave((prev) => {
+      const def = OFFICIALS[id];
+      const existing = prev.kingdom.officials.find((o) => o.id === id);
+      if (!existing || !existing.hired || existing.level >= def.maxLevel) return prev;
+      const cost = getOfficialUpgradeCost(id, existing.level);
+      if (prev.conquest.gold < cost) return prev;
+      const next: SaveData = {
+        ...prev,
+        conquest: { ...prev.conquest, gold: prev.conquest.gold - cost },
+        kingdom: {
+          ...prev.kingdom,
+          officials: prev.kingdom.officials.map((o) =>
+            o.id === id ? { ...o, level: o.level + 1 } : o,
+          ),
+          lastEvent: `Promoted ${def.holderName} to Rank ${existing.level + 1}.`,
+        },
+      };
+      audioRef.current?.coinSpend();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleDismissOfficial = useCallback((id: OfficialId) => {
+    setSave((prev) => {
+      const def = OFFICIALS[id];
+      const existing = prev.kingdom.officials.find((o) => o.id === id);
+      if (!existing || !existing.hired) return prev;
+      const next: SaveData = {
+        ...prev,
+        kingdom: {
+          ...prev.kingdom,
+          officials: prev.kingdom.officials.map((o) =>
+            o.id === id ? { ...o, hired: false } : o,
+          ),
+          lastEvent: `Dismissed ${def.holderName} from the council.`,
+        },
+      };
+      audioRef.current?.plateClick();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleHostFestival = useCallback((cityId: KingdomId) => {
+    audioRef.current?.unlock();
+    setSave((prev) => {
+      const city = ensureCity(prev.kingdom, cityId);
+      if (
+        city.lastFestivalDay === prev.kingdom.day ||
+        prev.conquest.gold < FESTIVAL_COST.gold ||
+        prev.kingdom.food < FESTIVAL_COST.food
+      ) {
+        return prev;
+      }
+      const nextCity = {
+        ...city,
+        happiness: Math.min(100, city.happiness + 16),
+        order: Math.min(100, city.order + 10),
+        lastFestivalDay: prev.kingdom.day,
+      };
+      const next: SaveData = {
+        ...prev,
+        conquest: { ...prev.conquest, gold: prev.conquest.gold - FESTIVAL_COST.gold },
+        kingdom: {
+          ...prev.kingdom,
+          food: prev.kingdom.food - FESTIVAL_COST.food,
+          cities: { ...prev.kingdom.cities, [cityId]: nextCity },
+          lastEvent: `Lantern festival held in ${KINGDOMS[cityId].name} (+16 Happy, +10 Order).`,
+        },
+      };
+      audioRef.current?.hornRally();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleResolvePetition = useCallback((cityId: KingdomId, choiceId: string) => {
+    audioRef.current?.unlock();
+    setSave((prev) => {
+      const pet = prev.kingdom.activePetition;
+      if (!pet) return prev;
+      const choice = pet.choices.find((c) => c.id === choiceId);
+      if (!choice) return prev;
+      const goldDelta = choice.goldDelta ?? 0;
+      const ironDelta = choice.ironDelta ?? 0;
+      const timberDelta = choice.timberDelta ?? 0;
+      const stoneDelta = choice.stoneDelta ?? 0;
+      const foodDelta = choice.foodDelta ?? 0;
+      if (
+        prev.conquest.gold + goldDelta < 0 ||
+        prev.conquest.iron + ironDelta < 0 ||
+        prev.kingdom.timber + timberDelta < 0 ||
+        prev.kingdom.stone + stoneDelta < 0 ||
+        prev.kingdom.food + foodDelta < 0
+      ) {
+        return prev;
+      }
+      const city = ensureCity(prev.kingdom, cityId);
+      const nextCity = {
+        ...city,
+        population: Math.max(10, city.population + (choice.popDelta ?? 0)),
+        happiness: Math.max(5, Math.min(100, city.happiness + (choice.happinessDelta ?? 0))),
+        order: Math.max(5, Math.min(100, city.order + (choice.orderDelta ?? 0))),
+      };
+      const xpRes = choice.xpDelta ? addProgressionXp(prev.progression, choice.xpDelta) : null;
+      const next: SaveData = {
+        ...prev,
+        progression: xpRes ? xpRes.next : prev.progression,
+        conquest: {
+          ...prev.conquest,
+          gold: prev.conquest.gold + goldDelta + (xpRes?.overflowGold ?? 0),
+          iron: prev.conquest.iron + ironDelta,
+        },
+        kingdom: {
+          ...prev.kingdom,
+          timber: prev.kingdom.timber + timberDelta,
+          stone: prev.kingdom.stone + stoneDelta,
+          food: prev.kingdom.food + foodDelta,
+          cities: { ...prev.kingdom.cities, [cityId]: nextCity },
+          activePetition: null,
+          lastEvent: `Petition resolved: ${pet.title} — ${choice.label}.`,
+        },
+        codex: withChronicleEntry(
+          prev.codex,
+          'city',
+          `Kingdom Day ${prev.kingdom.day}`,
+          pet.title,
+          `${pet.speaker} (${pet.role}): ${choice.label} (${choice.effectText}).`,
+        ),
+      };
+      audioRef.current?.dialogueSeal();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleAdvanceKingdomDay = useCallback(() => {
+    audioRef.current?.unlock();
+    clearCityUndo();
+    setSave((prev) => {
+      const syncConquest = prev.conquest.unlocked || (prev.campaignMode ?? 'open') === 'open';
+      const baseConquest = syncConquest ? advanceConquestTurn(prev.conquest) : prev.conquest;
+      const res = advanceKingdomDay(prev.kingdom, baseConquest);
+      const xpRes = res.xpDelta > 0 ? addProgressionXp(prev.progression, res.xpDelta) : null;
+      let nextCodex = prev.codex;
+      const turnEvent = baseConquest.lastTurnEvent;
+      if (syncConquest && turnEvent && turnEvent.includes('raided ')) {
+        nextCodex = withChronicleEntry(
+          nextCodex,
+          'battle',
+          `Cycle ${baseConquest.cycle} · Turn ${baseConquest.turn}`,
+          'Border Raid Struck',
+          turnEvent,
+        );
+      }
+      const next: SaveData = {
+        ...prev,
+        kingdom: res.nextKingdom,
+        progression: xpRes ? xpRes.next : prev.progression,
+        codex: nextCodex,
+        conquest: {
+          ...baseConquest,
+          gold: Math.max(0, baseConquest.gold + res.goldDelta + (xpRes?.overflowGold ?? 0)),
+          iron: Math.max(0, baseConquest.iron + res.ironDelta),
+        },
+      };
+      audioRef.current?.coinSpend();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, [clearCityUndo]);
+
+  const handleWalkEntered = useCallback(() => {
+    setSave((prev) => {
+      if (prev.kingdom.walkedInCity) return prev;
+      const next: SaveData = {
+        ...prev,
+        kingdom: { ...prev.kingdom, walkedInCity: true },
+      };
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleCityRaidResolved = useCallback(
+    (cityId: KingdomId, fromId: KingdomId | null, victory: boolean, isDrill: boolean) => {
+      audioRef.current?.unlock();
+      if (victory) audioRef.current?.victory();
+      else audioRef.current?.playerHurt();
+      setSave((prev) => {
+        const city = ensureCity(prev.kingdom, cityId);
+        let nextKingdoms = prev.conquest.kingdoms;
+        if (!isDrill && fromId && prev.conquest.kingdoms[fromId]) {
+          nextKingdoms = {
+            ...prev.conquest.kingdoms,
+            [fromId]: {
+              ...prev.conquest.kingdoms[fromId],
+              raidCountdown: 0,
+              raidTarget: null,
+            },
+          };
+        }
+        if (victory) {
+          const rewardGold = isDrill ? 25 : 60;
+          const rewardXp = isDrill ? 25 : 40;
+          const xpRes = addProgressionXp(prev.progression, rewardXp);
+          const nextCity = { ...city, order: Math.min(100, city.order + (isDrill ? 2 : 5)) };
+          const label = isDrill
+            ? `Raid drill cleared in ${KINGDOMS[cityId].name} (+${rewardGold}g, +${rewardXp} XP).`
+            : `Repelled ${fromId ? KINGDOMS[fromId].name : 'raiders'} at ${KINGDOMS[cityId].name}'s walls (+${rewardGold}g, +${rewardXp} XP, +5 Order).`;
+          const next: SaveData = {
+            ...prev,
+            progression: xpRes.next,
+            conquest: {
+              ...prev.conquest,
+              gold: prev.conquest.gold + rewardGold + xpRes.overflowGold,
+              kingdoms: nextKingdoms,
+              lastTurnEvent: !isDrill ? label : prev.conquest.lastTurnEvent,
+            },
+            kingdom: {
+              ...prev.kingdom,
+              raidsRepelledInCity: (prev.kingdom.raidsRepelledInCity ?? 0) + (isDrill ? 0 : 1),
+              cities: { ...prev.kingdom.cities, [cityId]: nextCity },
+              lastEvent: label,
+            },
+            codex: !isDrill
+              ? withChronicleEntry(
+                  prev.codex,
+                  'battle',
+                  `Kingdom Day ${prev.kingdom.day}`,
+                  `Wall Defense: ${KINGDOMS[cityId].name}`,
+                  label,
+                )
+              : prev.codex,
+          };
+          saveRef.current = next;
+          persistSaveData(next);
+          return next;
+        }
+        const goldLoss = isDrill ? 0 : Math.min(prev.conquest.gold, 45);
+        const nextCity = { ...city, order: Math.max(5, city.order - (isDrill ? 2 : 6)) };
+        const label = isDrill
+          ? `Drill raiders breached the palace courtyard. Build more watchtowers!`
+          : `Raiders plundered -${goldLoss}g from ${KINGDOMS[cityId].name} (-6 Order). No buildings destroyed.`;
+        const next: SaveData = {
+          ...prev,
+          conquest: {
+            ...prev.conquest,
+            gold: Math.max(0, prev.conquest.gold - goldLoss),
+            kingdoms: nextKingdoms,
+            lastTurnEvent: !isDrill ? label : prev.conquest.lastTurnEvent,
+          },
+          kingdom: {
+            ...prev.kingdom,
+            cities: { ...prev.kingdom.cities, [cityId]: nextCity },
+            lastEvent: label,
+          },
+        };
+        saveRef.current = next;
+        persistSaveData(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleClaimQuest = useCallback((questId: string) => {
+    audioRef.current?.unlock();
+    setSave((prev) => {
+      const def = getQuestById(questId);
+      if (!def) return prev;
+      const status = evaluateRoyalQuests(prev).find((q) => q.id === questId);
+      if (!status || !status.completed || status.claimed) return prev;
+      const r = def.reward;
+      const xpRes = r.xp ? addProgressionXp(prev.progression, r.xp) : null;
+      const claimed = [...(prev.kingdom.claimedQuests ?? []), questId];
+      const next: SaveData = {
+        ...prev,
+        progression: xpRes ? xpRes.next : prev.progression,
+        conquest: {
+          ...prev.conquest,
+          gold: prev.conquest.gold + (r.gold ?? 0) + (xpRes?.overflowGold ?? 0),
+          iron: prev.conquest.iron + (r.iron ?? 0),
+        },
+        kingdom: {
+          ...prev.kingdom,
+          timber: prev.kingdom.timber + (r.timber ?? 0),
+          stone: prev.kingdom.stone + (r.stone ?? 0),
+          claimedQuests: claimed,
+          lastEvent: `Quest claimed: ${def.title} (${status.rewardText}).`,
+        },
+        codex: withChronicleEntry(
+          prev.codex,
+          'city',
+          `Kingdom Day ${prev.kingdom.day}`,
+          `Quest: ${def.title}`,
+          `${def.description} Reward: ${status.rewardText}.`,
+        ),
+      };
+      audioRef.current?.questClaim();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleSetCampaignMode = useCallback((mode: 'open' | 'classic') => {
+    setSave((prev) => {
+      const clearedFinal = prev.clearedStages.includes(STAGE_COUNT - 1);
+      const next: SaveData = {
+        ...prev,
+        campaignMode: mode,
+        conquest: {
+          ...prev.conquest,
+          unlocked: mode === 'open' || clearedFinal,
+        },
+      };
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleEnactDecree = useCallback((decreeId: DecreeId) => {
+    audioRef.current?.unlock();
+    setSave((prev) => {
+      const nextConquest = enactDecree(prev.conquest, decreeId);
+      if (nextConquest === prev.conquest) return prev;
+      const def = DECREES.find((d) => d.id === decreeId);
+      const next: SaveData = {
+        ...prev,
+        conquest: nextConquest,
+        codex: withChronicleEntry(
+          prev.codex,
+          'diplomacy',
+          `Cycle ${prev.conquest.cycle} · Turn ${prev.conquest.turn}`,
+          `Decree: ${def?.name ?? decreeId}`,
+          def ? `Proclaimed ${def.name} (${def.effectLabel}).` : 'Enacted an imperial decree.',
+        ),
+      };
+      audioRef.current?.diplomacySeal();
+      saveRef.current = next;
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
   const handleRecruit = useCallback((unit: UnitClass, qty: number) => {
     audioRef.current?.unlock();
     setSave((prev) => {
       const def = UNITS[unit];
       const c = prev.conquest;
-      if (!isUnitUnlocked(unit, c)) return prev;
+      const empire = getEmpireCityBonuses(prev.kingdom, c);
+      const hasCityBuilding = (bType: CityBuildingType) =>
+        (Object.keys(c.kingdoms) as KingdomId[]).some(
+          (id) =>
+            c.kingdoms[id]?.owner === 'player' &&
+            ensureCity(prev.kingdom, id).buildings.some((b) => b.type === bType),
+        );
+      const unlocked =
+        isUnitUnlocked(unit, c) ||
+        (unit === 'cavalry' && hasCityBuilding('stables')) ||
+        (unit === 'catapult' && hasCityBuilding('siege_workshop'));
+      if (!unlocked) return prev;
       const goldCost = def.goldCost * qty;
       const ironCost = def.ironCost * qty;
       if (c.gold < goldCost || c.iron < ironCost) return prev;
-      if (usedSupply(c.army) + def.supply * qty > maxSupply(c.upgrades)) return prev;
+      if (
+        usedSupply(c.army) + def.supply * qty >
+        maxSupply(c.upgrades, empire.supplyBonus, c.activeDecree)
+      ) {
+        return prev;
+      }
       const next: SaveData = {
         ...prev,
         conquest: {
@@ -1154,8 +1898,16 @@ export default function App() {
 
   const handleEndTurn = useCallback(() => {
     audioRef.current?.unlock();
+    clearCityUndo();
     setSave((prev) => {
-      const nextConquest = advanceConquestTurn(prev.conquest);
+      const baseConquest = advanceConquestTurn(prev.conquest);
+      const dayRes = advanceKingdomDay(prev.kingdom, baseConquest);
+      const xpRes = dayRes.xpDelta > 0 ? addProgressionXp(prev.progression, dayRes.xpDelta) : null;
+      const nextConquest = {
+        ...baseConquest,
+        gold: Math.max(0, baseConquest.gold + dayRes.goldDelta + (xpRes?.overflowGold ?? 0)),
+        iron: Math.max(0, baseConquest.iron + dayRes.ironDelta),
+      };
       let nextCodex = prev.codex;
       const turnEvent = nextConquest.lastTurnEvent;
       if (turnEvent && turnEvent.includes('raided ')) {
@@ -1170,6 +1922,8 @@ export default function App() {
       const next: SaveData = {
         ...prev,
         conquest: nextConquest,
+        kingdom: dayRes.nextKingdom,
+        progression: xpRes ? xpRes.next : prev.progression,
         codex: nextCodex,
       };
       audioRef.current?.coinSpend();
@@ -1177,7 +1931,7 @@ export default function App() {
       persistSaveData(next);
       return next;
     });
-  }, []);
+  }, [clearCityUndo]);
 
   const commitBattleOutcome = useCallback((prev: SaveData, outcome: BattleOutcome): SaveData => {
     const baseNextConquest = applyBattleOutcome(prev.conquest, outcome);
@@ -1274,16 +2028,28 @@ export default function App() {
       audioRef.current?.hornRally();
       closeCodex();
       setSkillsOpen(false);
-      const bonuses = deriveSkillBonuses(saveRef.current.progression);
+      const cur = saveRef.current;
+      const bonuses = deriveSkillBonuses(cur.progression);
+      const empire = getEmpireCityBonuses(cur.kingdom, cur.conquest);
+      const fortCityId: KingdomId = isDefense
+        ? cur.conquest.kingdoms[kingdomId]?.raidTarget ?? 'absaras'
+        : 'absaras';
+      const fort = getCityFortification(ensureCity(cur.kingdom, fortCityId), cur.kingdom.officials);
       const config = buildBattleConfig(
-        saveRef.current.conquest,
+        cur.conquest,
         kingdomId,
-        saveRef.current.collectedRelics.length,
+        cur.collectedRelics.length,
         isDefense,
         {
           bonusHp: bonuses.kingBonusMaxHp,
           attackMult: bonuses.kingAttackMult,
-          ashOathFirstBattle: saveRef.current.story.storyFlags.includes('ash_oath'),
+          ashOathFirstBattle: cur.story.storyFlags.includes('ash_oath'),
+          cityAtkBonusPct: empire.atkBonusPct,
+          cityHpBonusPct: empire.hpBonusPct,
+          cityDefense: fort.defense,
+          cityWallCount: fort.wallCount,
+          cityTowerCount: fort.towerCount,
+          medicBonusPct: empire.medicBonusPct,
         },
       );
       setActiveBattleConfig(config);
@@ -1296,20 +2062,32 @@ export default function App() {
   const handleAutoResolve = useCallback(
     (kingdomId: KingdomId, isDefense: boolean) => {
       audioRef.current?.unlock();
-      const bonuses = deriveSkillBonuses(saveRef.current.progression);
+      const cur = saveRef.current;
+      const bonuses = deriveSkillBonuses(cur.progression);
+      const empire = getEmpireCityBonuses(cur.kingdom, cur.conquest);
+      const fortCityId: KingdomId = isDefense
+        ? cur.conquest.kingdoms[kingdomId]?.raidTarget ?? 'absaras'
+        : 'absaras';
+      const fort = getCityFortification(ensureCity(cur.kingdom, fortCityId), cur.kingdom.officials);
       const config = buildBattleConfig(
-        saveRef.current.conquest,
+        cur.conquest,
         kingdomId,
-        saveRef.current.collectedRelics.length,
+        cur.collectedRelics.length,
         isDefense,
         {
           bonusHp: bonuses.kingBonusMaxHp,
           attackMult: bonuses.kingAttackMult,
-          ashOathFirstBattle: saveRef.current.story.storyFlags.includes('ash_oath'),
+          ashOathFirstBattle: cur.story.storyFlags.includes('ash_oath'),
+          cityAtkBonusPct: empire.atkBonusPct,
+          cityHpBonusPct: empire.hpBonusPct,
+          cityDefense: fort.defense,
+          cityWallCount: fort.wallCount,
+          cityTowerCount: fort.towerCount,
+          medicBonusPct: empire.medicBonusPct,
         },
       );
       const outcome = autoResolveBattle(config);
-      const next = commitBattleOutcome(saveRef.current, outcome);
+      const next = commitBattleOutcome(cur, outcome);
       setSave(next);
       if (outcome.status === 'victory') audioRef.current?.victory();
       else audioRef.current?.playerHurt();
@@ -1401,11 +2179,49 @@ export default function App() {
     fresh.showMiniMap = saveRef.current.showMiniMap;
     saveRef.current = fresh;
     persistSaveData(fresh);
+    clearCityUndo();
     setActiveDialogue(null);
     setSave(fresh);
-  }, []);
+  }, [clearCityUndo]);
+
+  const handleApplyCloudSave = useCallback(
+    (nextSave: SaveData) => {
+      saveRef.current = nextSave;
+      persistSaveData(nextSave);
+      clearCityUndo();
+      setActiveDialogue(null);
+      setActiveCityId('absaras');
+      setSave(nextSave);
+    },
+    [clearCityUndo],
+  );
+
+  const handleJumpQuest = useCallback(
+    (mode: QuestTargetMode) => {
+      if (mode === 'city') {
+        handleOpenKingdomBuilder('absaras');
+      } else if (mode === 'conquest') {
+        handleOpenConquest();
+      } else {
+        const cur = saveRef.current;
+        launchStage(cur.highestUnlockedStage, {
+          isFullRun: cur.highestUnlockedStage === 0,
+          withIntro: false,
+          ngPlus: false,
+        });
+      }
+    },
+    [handleOpenConquest, handleOpenKingdomBuilder, launchStage],
+  );
 
   const skillPoints = availableSkillPoints(save.progression);
+  const armorTier = useMemo(() => deriveSkillBonuses(save.progression).armorTier, [save.progression]);
+  const empireBonuses = useMemo(
+    () => getEmpireCityBonuses(save.kingdom, save.conquest),
+    [save.kingdom, save.conquest],
+  );
+  const royalQuests = useMemo(() => evaluateRoyalQuests(save), [save]);
+  const conquestLocked = (save.campaignMode ?? 'open') === 'classic' && !save.conquest.unlocked;
   const skillsOverlay = skillsOpen ? (
     <SkillTreeModal
       progression={save.progression}
@@ -1432,6 +2248,7 @@ export default function App() {
       <>
         <TitleMenu
           save={save}
+          quests={royalQuests}
           onStartNew={(ngPlus = false) =>
             launchStage(0, { isFullRun: true, withIntro: true, ngPlus })
           }
@@ -1445,6 +2262,7 @@ export default function App() {
           onSelectStage={(idx, ngPlus = false) =>
             launchStage(idx, { isFullRun: idx === 0, withIntro: false, ngPlus })
           }
+          onOpenKingdomBuilder={() => handleOpenKingdomBuilder('absaras')}
           onOpenConquest={handleOpenConquest}
           onOpenSkills={() => openSkills(false)}
           onOpenStory={() => {
@@ -1452,10 +2270,28 @@ export default function App() {
             setPendingStageLaunch(null);
             setScreen('STORY_INTRO');
           }}
+          onSetCampaignMode={handleSetCampaignMode}
+          onClaimQuest={handleClaimQuest}
+          onJumpQuest={handleJumpQuest}
+          authReady={authReady}
+          authUser={authUser}
+          onOpenCloud={openCloudModal}
           onToggleMute={handleToggleMute}
           onResetSave={handleResetSave}
         />
         {skillsOverlay}
+        {cloudModal.open && (
+          <CloudLeaderboardModal
+            initialTab={cloudModal.tab}
+            authReady={authReady}
+            user={authUser}
+            save={save}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onApplyCloudSave={handleApplyCloudSave}
+            onClose={closeCloudModal}
+          />
+        )}
       </>
     );
   }
@@ -1492,6 +2328,72 @@ export default function App() {
     return <ConquestIntro onComplete={handleCompleteConquestIntro} />;
   }
 
+  if (screen === 'KINGDOM_BUILDER') {
+    const incomingRaiderId = RIVAL_KINGDOMS.find((id) => {
+      const rt = save.conquest.kingdoms[id];
+      return rt && rt.owner === 'enemy' && rt.raidCountdown > 0 && (rt.raidTarget ?? 'absaras') === activeCityId;
+    });
+    const incomingRaid = incomingRaiderId
+      ? {
+          fromId: incomingRaiderId,
+          fromName: KINGDOMS[incomingRaiderId].name,
+          bannerColor: KINGDOMS[incomingRaiderId].bannerColor,
+          accentColor: KINGDOMS[incomingRaiderId].accentColor,
+          countdown: save.conquest.kingdoms[incomingRaiderId].raidCountdown,
+        }
+      : null;
+
+    return (
+      <KingdomBuilderView
+        kingdom={save.kingdom}
+        conquest={save.conquest}
+        activeCityId={activeCityId}
+        armorTier={armorTier}
+        quests={royalQuests}
+        canUndo={cityUndoCount > 0}
+        conquestLocked={conquestLocked}
+        incomingRaid={incomingRaid}
+        onChangeCity={(id) => {
+          setActiveCityId(id);
+          setSave((prev) => {
+            if (prev.kingdom.cities[id]) return prev;
+            const next: SaveData = {
+              ...prev,
+              kingdom: {
+                ...prev.kingdom,
+                cities: { ...prev.kingdom.cities, [id]: ensureCity(prev.kingdom, id) },
+              },
+            };
+            saveRef.current = next;
+            persistSaveData(next);
+            return next;
+          });
+        }}
+        onPlaceBuilding={handlePlaceBuilding}
+        onMoveBuilding={handleMoveBuilding}
+        onUpgradeBuilding={handleUpgradeBuilding}
+        onDemolishBuilding={handleDemolishBuilding}
+        onUndo={handleUndoCityAction}
+        onSetTaxRate={handleSetTaxRate}
+        onHireOfficial={handleHireOfficial}
+        onPromoteOfficial={handlePromoteOfficial}
+        onDismissOfficial={handleDismissOfficial}
+        onHostFestival={handleHostFestival}
+        onResolvePetition={handleResolvePetition}
+        onAdvanceDay={handleAdvanceKingdomDay}
+        onRecruitUnit={handleRecruit}
+        onWalkEntered={handleWalkEntered}
+        onWalkGreetAudio={() => audioRef.current?.citizenGreet()}
+        onRaidResolved={handleCityRaidResolved}
+        onDefendRaidSiege={(fromId) => handleStartBattle(fromId, true)}
+        onClaimQuest={handleClaimQuest}
+        onJumpQuest={handleJumpQuest}
+        onOpenWarMap={handleOpenConquest}
+        onMainMenu={() => setScreen('TITLE_MENU')}
+      />
+    );
+  }
+
   if (screen === 'CONQUEST_MAP') {
     return (
       <>
@@ -1501,11 +2403,24 @@ export default function App() {
           relicCount={save.collectedRelics.length}
           muted={save.muted}
           lastOutcome={lastBattleOutcome}
+          empireSupplyBonus={empireBonuses.supplyBonus}
+          empireAtkBonusPct={empireBonuses.atkBonusPct}
+          empireHpBonusPct={empireBonuses.hpBonusPct}
+          empireMedicBonusPct={empireBonuses.medicBonusPct}
+          hasCityStables={empireBonuses.hasStables}
+          hasCitySiegeWorkshop={empireBonuses.hasSiegeWorkshop}
+          tradeRouteCount={empireBonuses.tradeRouteCount}
+          tradeGoldPerTurn={empireBonuses.tradeGoldPerTurn}
+          quests={royalQuests}
+          onClaimQuest={handleClaimQuest}
+          onJumpQuest={handleJumpQuest}
           onDismissOutcome={handleDismissOutcome}
           onRecruit={handleRecruit}
           onDismissUnit={handleDismissUnit}
           onUpgrade={handleUpgrade}
           onHoldFeast={handleHoldFeast}
+          onEnactDecree={handleEnactDecree}
+          onOpenCityBuilder={handleOpenKingdomBuilder}
           onSabotage={handleSabotage}
           onSignTruce={handleSignTruce}
           onDemandTribute={handleDemandTribute}
@@ -1576,6 +2491,8 @@ export default function App() {
         skillPoints={skillPoints}
         muted={save.muted}
         showMiniMap={save.showMiniMap}
+        cameraMode={cameraMode}
+        onToggleCameraMode={handleToggleCameraMode}
         onToggleMiniMap={handleToggleMiniMap}
         onToggleMute={handleToggleMute}
         onOpenSkills={() => openSkills(screen === 'PLAYING')}
@@ -1614,13 +2531,16 @@ export default function App() {
 
       {/* Main 16:9 Canvas Viewport */}
       <main className="relative flex min-h-0 flex-1 items-center justify-center bg-[#0E0A08] p-1 sm:p-2">
-        <canvas
-          ref={canvasRef}
-          width={ROOM_W}
-          height={ROOM_H}
-          className="aspect-video max-h-full max-w-full rounded-[2px] border border-[#34261D] bg-[#140F0C] shadow-2xl"
-          aria-label="Kingdom of ABSaras game canvas"
-        />
+        <div className="relative aspect-video max-h-full w-full max-w-full overflow-hidden rounded-[2px] border border-[#34261D] bg-[#140F0C] shadow-2xl">
+          <div ref={webglHostRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+          <canvas
+            ref={canvasRef}
+            width={ROOM_W}
+            height={ROOM_H}
+            className="pointer-events-none relative z-10 block h-full w-full"
+            aria-label="Kingdom of ABSaras game canvas"
+          />
+        </div>
       </main>
 
       {/* Bottom Desktop Control Strip or Responsive Touch Controls */}

@@ -6,6 +6,10 @@ export type BackdropKey =
   | 'observatory'
   | 'aqueduct'
   | 'obsidian'
+  | 'catacombs'
+  | 'bazaar'
+  | 'minaret'
+  | 'ziggurat'
   | 'sanctum';
 
 export const ART_ASSETS = {
@@ -24,6 +28,10 @@ export const ART_ASSETS = {
     observatory: '/src/assets/images/stage_observatory_bg_1797472516151.jpg',
     aqueduct: '/src/assets/images/stage_aqueduct_bg_1797472516656.jpg',
     obsidian: '/src/assets/images/stage_obsidian_bg_1797472516661.jpg',
+    catacombs: '',
+    bazaar: '',
+    minaret: '',
+    ziggurat: '',
     sanctum: '/src/assets/images/stage_sanctum_backdrop_1797389599535.jpg',
   } satisfies Record<BackdropKey, string>,
 } as const;
@@ -37,6 +45,10 @@ export function createEmptyBackdrops(): Record<BackdropKey, HTMLImageElement | n
     observatory: null,
     aqueduct: null,
     obsidian: null,
+    catacombs: null,
+    bazaar: null,
+    minaret: null,
+    ziggurat: null,
     sanctum: null,
   };
 }
@@ -47,6 +59,8 @@ export function loadBackdropImages(
   const result = createEmptyBackdrops();
 
   (Object.keys(ART_ASSETS.backdrops) as BackdropKey[]).forEach((key) => {
+    const src = ART_ASSETS.backdrops[key];
+    if (!src) return;
     const img = new Image();
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
@@ -58,7 +72,7 @@ export function loadBackdropImages(
       result[key] = null;
       onUpdate({ ...result });
     };
-    img.src = ART_ASSETS.backdrops[key];
+    img.src = src;
   });
 }
 

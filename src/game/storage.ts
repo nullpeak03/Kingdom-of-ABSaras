@@ -1,5 +1,20 @@
 import { BESTIARY_ORDER, commanderBestiaryId } from './bestiaryData';
 import {
+  BUILDINGS,
+  OFFICIAL_ORDER,
+  createDefaultKingdomState,
+  createStarterCity,
+} from './cityData';
+import {
+  CITY_GRID_SIZE,
+  type CityBuildingType,
+  type CityState,
+  type KingdomState,
+  type OfficialState,
+  type PlacedBuilding,
+  type TaxRate,
+} from './cityTypes';
+import {
   KINGDOM_ORDER,
   RIVAL_KINGDOMS,
   UNIT_ORDER,
@@ -63,12 +78,15 @@ const VALID_CHRONICLE = new Set<ChronicleKind>([
   'diplomacy',
   'cycle',
   'story',
+  'city',
 ]);
 const VALID_BESTIARY = new Set<BestiaryId>(BESTIARY_ORDER);
 const VALID_DIALOGUE_IDS = new Set<DialogueId>(ALL_DIALOGUE_IDS);
 const VALID_ENDING_IDS = new Set<EndingId>(ALL_ENDING_IDS);
+const VALID_BUILDING_TYPES = new Set<CityBuildingType>(Object.keys(BUILDINGS) as CityBuildingType[]);
 const MAX_CHRONICLE_ENTRIES = 60;
 
+const STORAGE_KEY_V4 = 'kingdom_of_absaras_save_v4';
 const STORAGE_KEY_V3 = 'kingdom_of_absaras_save_v3';
 const STORAGE_KEY_V2 = 'kingdom_of_absaras_save_v2';
 const LEGACY_STORAGE_KEY_V1 = 'crown_of_isfahan_save_v1';
@@ -98,7 +116,7 @@ export function createDefaultCodex(): CodexData {
 
 export function createDefaultSave(): SaveData {
   return {
-    version: 3,
+    version: 4,
     highestUnlockedStage: 0,
     clearedStages: [],
     bestFullRunMs: null,
@@ -108,13 +126,15 @@ export function createDefaultSave(): SaveData {
     ngPlusClearedStages: [],
     ngPlusRecords: {},
     ngPlusBestFullRunMs: null,
-    conquest: createInitialConquestState(false, 0),
+    conquest: createInitialConquestState(true, 0),
     codex: createDefaultCodex(),
     progression: createDefaultProgression(),
     story: createDefaultStoryState(),
+    kingdom: createDefaultKingdomState(),
     muted: false,
     touchControlsMode: 'auto',
     showMiniMap: true,
+    campaignMode: 'open',
   };
 }
 
@@ -273,7 +293,7 @@ function sanitizeConquest(raw: unknown, fallbackUnlocked: boolean): ConquestStat
     army,
     upgrades,
     kingdoms,
-    bounties: Array.isArray(c.bounties) && c.bounties.length > 0 ? c.bounties : generateCycleBounties(cycle),
+    bounties: Array.isArray(c.bounties) && c.bounties.length > 0 ? c.bounties.slice(0, 12) : generateCycleBounties(cycle),
     activeDecree:
       c.activeDecree && ['monopoly', 'conscription', 'truce_edict', 'smithy'].includes(c.activeDecree as string)
         ? (c.activeDecree as any)
@@ -402,13 +422,13 @@ function sanitizeCodex(
       firstLocation: 'Stage 7',
     };
   }
-  if (clearedStages.includes(7) && !out.bestiary.vizier?.defeated) {
+  if (clearedStages.includes(STAGE_COUNT - 1) && !out.bestiary.vizier?.defeated) {
     out.bestiary.vizier = {
       defeated: 1,
       fellTo: out.bestiary.vizier?.fellTo ?? 0,
       firstDefeatedAt: now,
       lastFoughtAt: out.bestiary.vizier?.lastFoughtAt ?? now,
-      firstLocation: 'Stage 8',
+      firstLocation: `Stage ${STAGE_COUNT}`,
     };
   }
   for (const id of RIVAL_KINGDOMS) {
@@ -490,6 +510,150 @@ function sanitizeStory(raw: unknown): StoryState {
   };
 }
 
+function sanitizeKingdom(raw: unknown): KingdomState {
+  const base = createDefaultKingdomState();
+  if (!raw || typeof raw !== 'object') return base;
+  const k = raw as Partial<KingdomState>;
+
+  const day = typeof k.day === 'number' && Number.isFinite(k.day) && k.day >= 1 ? Math.floor(k.day) : 1;
+  const timber =
+    typeof k.timber === 'number' && Number.isFinite(k.timber) && k.timber >= 0
+      ? Math.floor(k.timber)
+      : base.timber;
+  const stone =
+    typeof k.stone === 'number' && Number.isFinite(k.stone) && k.stone >= 0
+      ? Math.floor(k.stone)
+      : base.stone;
+  const food =
+    typeof k.food === 'number' && Number.isFinite(k.food) && k.food >= 0
+      ? Math.floor(k.food)
+      : base.food;
+
+  const cities: Partial<Record<KingdomId, CityState>> = {};
+  if (k.cities && typeof k.cities === 'object') {
+    for (const id of KINGDOM_ORDER) {
+      const rc = k.cities[id];
+      if (!rc || typeof rc !== 'object') continue;
+      const seenCoords = new Set<string>();
+      const buildings: PlacedBuilding[] = [];
+      if (Array.isArray(rc.buildings)) {
+        for (const b of rc.buildings) {
+          if (!b || typeof b !== 'object') continue;
+          const type = b.type as CityBuildingType;
+          if (!VALID_BUILDING_TYPES.has(type)) continue;
+          const gx = typeof b.gx === 'number' ? Math.floor(b.gx) : -1;
+          const gz = typeof b.gz === 'number' ? Math.floor(b.gz) : -1;
+          if (gx < 0 || gx >= CITY_GRID_SIZE || gz < 0 || gz >= CITY_GRID_SIZE) continue;
+          const coordKey = `${gx},${gz}`;
+          if (seenCoords.has(coordKey)) continue;
+          seenCoords.add(coordKey);
+          const maxLvl = BUILDINGS[type].maxLevel;
+          const level =
+            typeof b.level === 'number' && Number.isFinite(b.level)
+              ? Math.max(1, Math.min(maxLvl, Math.floor(b.level)))
+              : 1;
+          const rotRaw = typeof b.rotation === 'number' ? Math.floor(b.rotation) & 3 : 0;
+          const rotation = (rotRaw === 1 || rotRaw === 2 || rotRaw === 3 ? rotRaw : 0) as 0 | 1 | 2 | 3;
+          buildings.push({
+            id: typeof b.id === 'string' && b.id.length > 0 ? b.id : `b_${id}_${gx}_${gz}`,
+            type,
+            gx,
+            gz,
+            level,
+            rotation,
+            builtDay:
+              typeof b.builtDay === 'number' && Number.isFinite(b.builtDay) && b.builtDay >= 1
+                ? Math.floor(b.builtDay)
+                : 1,
+          });
+        }
+      }
+      const starter = createStarterCity(id);
+      const hasSeat = buildings.some((b) => b.type === 'palace' || b.type === 'town_hall');
+      const finalBuildings = buildings.length > 0 && hasSeat ? buildings : starter.buildings;
+      const taxRate: TaxRate =
+        rc.taxRate === 'low' || rc.taxRate === 'high' ? rc.taxRate : 'normal';
+      cities[id] = {
+        kingdomId: id,
+        population:
+          typeof rc.population === 'number' && Number.isFinite(rc.population)
+            ? Math.max(1, Math.min(2000, Math.floor(rc.population)))
+            : starter.population,
+        happiness:
+          typeof rc.happiness === 'number' && Number.isFinite(rc.happiness)
+            ? Math.max(0, Math.min(100, Math.round(rc.happiness)))
+            : starter.happiness,
+        order:
+          typeof rc.order === 'number' && Number.isFinite(rc.order)
+            ? Math.max(0, Math.min(100, Math.round(rc.order)))
+            : starter.order,
+        taxRate,
+        buildings: finalBuildings,
+        lastFestivalDay:
+          typeof rc.lastFestivalDay === 'number' && Number.isFinite(rc.lastFestivalDay)
+            ? Math.max(0, Math.floor(rc.lastFestivalDay))
+            : 0,
+      };
+    }
+  }
+  if (!cities.absaras) {
+    cities.absaras = createStarterCity('absaras');
+  }
+
+  const rawOffMap = new Map<string, Partial<OfficialState>>();
+  if (Array.isArray(k.officials)) {
+    for (const o of k.officials) {
+      if (o && typeof o === 'object' && typeof o.id === 'string') {
+        rawOffMap.set(o.id, o);
+      }
+    }
+  }
+  const officials: OfficialState[] = OFFICIAL_ORDER.map((id) => {
+    const ro = rawOffMap.get(id);
+    return {
+      id,
+      hired: Boolean(ro?.hired),
+      level:
+        typeof ro?.level === 'number' && Number.isFinite(ro.level)
+          ? Math.max(1, Math.min(3, Math.floor(ro.level)))
+          : 1,
+    };
+  });
+
+  const activePetition =
+    k.activePetition &&
+    typeof k.activePetition === 'object' &&
+    typeof k.activePetition.id === 'string' &&
+    typeof k.activePetition.title === 'string' &&
+    Array.isArray(k.activePetition.choices) &&
+    k.activePetition.choices.length > 0
+      ? k.activePetition
+      : null;
+
+  return {
+    day,
+    timber,
+    stone,
+    food,
+    cities,
+    officials,
+    activePetition,
+    lastEvent: typeof k.lastEvent === 'string' ? k.lastEvent : null,
+    buildingsConstructed:
+      typeof k.buildingsConstructed === 'number' && Number.isFinite(k.buildingsConstructed)
+        ? Math.max(0, Math.floor(k.buildingsConstructed))
+        : 0,
+    walkedInCity: Boolean(k.walkedInCity),
+    raidsRepelledInCity:
+      typeof k.raidsRepelledInCity === 'number' && Number.isFinite(k.raidsRepelledInCity)
+        ? Math.max(0, Math.floor(k.raidsRepelledInCity))
+        : 0,
+    claimedQuests: Array.isArray(k.claimedQuests)
+      ? Array.from(new Set(k.claimedQuests.filter((q): q is string => typeof q === 'string').slice(0, 40)))
+      : [],
+  };
+}
+
 function migrateLegacyV1(raw: string): SaveData {
   const base = createDefaultSave();
   try {
@@ -503,8 +667,8 @@ function migrateLegacyV1(raw: string): SaveData {
     };
     if (!parsed || typeof parsed !== 'object') return base;
 
-    // Remap legacy stage 2 (High Sanctum) -> 7; keep 0 and 1
-    const remap = (idx: number) => (idx === 2 ? 7 : idx);
+    // Remap legacy stage 2 (High Sanctum) -> STAGE_COUNT - 1; keep 0 and 1
+    const remap = (idx: number) => (idx === 2 ? STAGE_COUNT - 1 : idx);
     const clearedStages = Array.isArray(parsed.clearedStages)
       ? Array.from(
           new Set(
@@ -526,14 +690,14 @@ function migrateLegacyV1(raw: string): SaveData {
       }
     }
 
-    const hadBeatSanctum = clearedStages.includes(7);
+    const hadBeatSanctum = clearedStages.includes(STAGE_COUNT - 1);
     const rawUnlock =
       typeof parsed.highestUnlockedStage === 'number' && Number.isFinite(parsed.highestUnlockedStage)
         ? Math.max(0, Math.min(2, Math.floor(parsed.highestUnlockedStage)))
         : 0;
     const highestUnlockedStage = hadBeatSanctum ? STAGE_COUNT - 1 : rawUnlock;
 
-    const migratedConquest = createInitialConquestState(hadBeatSanctum, 0);
+    const migratedConquest = createInitialConquestState(true, 0);
     const migrated: SaveData = {
       ...base,
       highestUnlockedStage,
@@ -560,11 +724,15 @@ function migrateLegacyV1(raw: string): SaveData {
   }
 }
 
-function parseV2OrV3(raw: string, isV2Migration: boolean): SaveData {
-  const parsed = JSON.parse(raw) as Partial<Omit<SaveData, 'version'>> & { version?: number };
+export function sanitizeSaveData(rawParsed: unknown, sourceVersion: 2 | 3 | 4 = 4): SaveData {
+  const parsed = rawParsed as Partial<Omit<SaveData, 'version'>> & { version?: number };
   if (!parsed || typeof parsed !== 'object') return createDefaultSave();
 
-  const remapIdx = (idx: number) => (isV2Migration && idx === 4 ? 7 : idx);
+  const remapIdx = (idx: number) => {
+    if (sourceVersion === 2 && idx === 4) return STAGE_COUNT - 1;
+    if (sourceVersion === 3 && idx === 7) return STAGE_COUNT - 1;
+    return idx;
+  };
 
   const readRecords = (src: unknown): Record<number, StageRecord> => {
     const out: Record<number, StageRecord> = {};
@@ -611,9 +779,10 @@ function parseV2OrV3(raw: string, isV2Migration: boolean): SaveData {
       ? Math.max(0, Math.min(STAGE_COUNT - 1, Math.floor(parsed.highestUnlockedStage)))
       : 0;
   const highestUnlockedStage =
-    isV2Migration && beatFinal ? STAGE_COUNT - 1 : Math.max(rawUnlock, beatFinal ? STAGE_COUNT - 1 : 0);
+    sourceVersion < 4 && beatFinal ? STAGE_COUNT - 1 : Math.max(rawUnlock, beatFinal ? STAGE_COUNT - 1 : 0);
 
-  const conquest = sanitizeConquest(parsed.conquest, beatFinal);
+  const campaignMode: 'open' | 'classic' = parsed.campaignMode === 'classic' ? 'classic' : 'open';
+  const conquest = sanitizeConquest(parsed.conquest, campaignMode === 'open' || beatFinal);
   const codex = sanitizeCodex(parsed.codex, collectedRelics, conquest, clearedStages);
   const backfillXp =
     clearedStages.reduce((sum, idx) => sum + 160 + idx * 35, 0) +
@@ -621,7 +790,7 @@ function parseV2OrV3(raw: string, isV2Migration: boolean): SaveData {
     (conquest.totalBattlesWon ?? 0) * 100;
 
   return {
-    version: 3,
+    version: 4,
     highestUnlockedStage,
     clearedStages,
     bestFullRunMs: readMs(parsed.bestFullRunMs),
@@ -635,24 +804,36 @@ function parseV2OrV3(raw: string, isV2Migration: boolean): SaveData {
     codex,
     progression: sanitizeProgression(parsed.progression, backfillXp),
     story: sanitizeStory(parsed.story),
+    kingdom: sanitizeKingdom(parsed.kingdom),
     muted: Boolean(parsed.muted),
     touchControlsMode:
       parsed.touchControlsMode === 'on' || parsed.touchControlsMode === 'off'
         ? parsed.touchControlsMode
         : 'auto',
     showMiniMap: parsed.showMiniMap !== false,
+    campaignMode,
   };
+}
+
+function parseVersionedSave(raw: string, sourceVersion: 2 | 3 | 4): SaveData {
+  return sanitizeSaveData(JSON.parse(raw), sourceVersion);
 }
 
 export function loadSaveData(): SaveData {
   try {
+    const rawV4 = window.localStorage.getItem(STORAGE_KEY_V4);
+    if (rawV4) {
+      return parseVersionedSave(rawV4, 4);
+    }
     const rawV3 = window.localStorage.getItem(STORAGE_KEY_V3);
     if (rawV3) {
-      return parseV2OrV3(rawV3, false);
+      const migrated = parseVersionedSave(rawV3, 3);
+      persistSaveData(migrated);
+      return migrated;
     }
     const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2);
     if (rawV2) {
-      const migrated = parseV2OrV3(rawV2, true);
+      const migrated = parseVersionedSave(rawV2, 2);
       persistSaveData(migrated);
       return migrated;
     }
@@ -665,7 +846,7 @@ export function loadSaveData(): SaveData {
 
 export function persistSaveData(data: SaveData): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY_V3, JSON.stringify(data));
+    window.localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(data));
   } catch {
     // Ignore storage quota or private-mode errors gracefully.
   }

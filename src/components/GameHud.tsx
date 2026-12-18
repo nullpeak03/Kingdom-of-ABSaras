@@ -1,4 +1,5 @@
 import {
+  Box,
   Gem,
   Heart,
   Hourglass,
@@ -21,6 +22,8 @@ interface GameHudProps {
   skillPoints: number;
   muted: boolean;
   showMiniMap: boolean;
+  cameraMode?: 'side3d' | 'angled3d';
+  onToggleCameraMode?: () => void;
   onToggleMiniMap: () => void;
   onToggleMute: () => void;
   onOpenSkills: () => void;
@@ -34,6 +37,8 @@ export function GameHud({
   skillPoints,
   muted,
   showMiniMap,
+  cameraMode = 'side3d',
+  onToggleCameraMode,
   onToggleMiniMap,
   onToggleMute,
   onOpenSkills,
@@ -290,6 +295,23 @@ export function GameHud({
           <span className="hidden md:inline">Skills</span>
           {skillPoints > 0 && <span className="font-mono">{skillPoints}</span>}
         </button>
+        {onToggleCameraMode && (
+          <button
+            type="button"
+            onClick={onToggleCameraMode}
+            aria-label={cameraMode === 'angled3d' ? 'Switch to flat 3D camera' : 'Switch to angled 3D camera'}
+            aria-pressed={cameraMode === 'angled3d'}
+            title="Toggle 3D camera angle (C / View)"
+            className={`hidden h-9 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 sm:inline-flex ${
+              cameraMode === 'angled3d'
+                ? 'border-[#D98A2B] bg-[#36261B] text-[#E9A045]'
+                : 'border-[#47362A] bg-[#2E221B] text-[#B9A58E] hover:border-[#D98A2B] hover:text-[#F5ECE0]'
+            }`}
+          >
+            <Box className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">{cameraMode === 'angled3d' ? 'Tilt' : '3D'}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onToggleMiniMap}

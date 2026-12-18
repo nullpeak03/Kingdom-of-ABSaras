@@ -590,6 +590,43 @@ export class GameAudio {
     this.playTone('sine', 440, 587.33, 0.36, 0.08, 0.08);
   }
 
+  public buildPlace(): void {
+    this.playNoiseBurst(0.11, 'lowpass', 480, 120, 0.2);
+    this.playTone('triangle', 196, 146.83, 0.12, 0.11);
+    this.playTone('sine', 392, 523.25, 0.1, 0.06, 0.05);
+  }
+
+  public buildUpgrade(): void {
+    this.playNoiseBurst(0.09, 'bandpass', 720, 320, 0.14);
+    const notes = [392, 493.88, 587.33];
+    notes.forEach((n, i) => {
+      this.playTone('triangle', n, n * 1.01, 0.18, 0.09, i * 0.055);
+    });
+  }
+
+  public buildDemolish(): void {
+    this.playNoiseBurst(0.24, 'lowpass', 520, 85, 0.24);
+    this.playTone('sawtooth', 120, 52, 0.18, 0.12);
+  }
+
+  public buildMove(): void {
+    this.playTone('triangle', 329.63, 440, 0.11, 0.08);
+    this.playNoiseBurst(0.06, 'lowpass', 380, 140, 0.1);
+  }
+
+  public questClaim(): void {
+    const notes = [440, 554.37, 659.25, 880];
+    notes.forEach((n, i) => {
+      this.playTone('triangle', n, n, 0.28, 0.09, i * 0.06);
+      this.playTone('sine', n * 2, n * 2, 0.2, 0.03, i * 0.06);
+    });
+  }
+
+  public citizenGreet(): void {
+    this.playTone('sine', 587.33, 659.25, 0.09, 0.05);
+    this.playTone('triangle', 783.99, 740, 0.1, 0.04, 0.05);
+  }
+
   public victory(): void {
     const chord = [293.66, 369.99, 440.0, 554.37, 587.33];
     chord.forEach((n, i) => {

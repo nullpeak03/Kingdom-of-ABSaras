@@ -1,0 +1,242 @@
+{
+  "entities": {
+    "CloudSaveSummary": {
+      "title": "CloudSaveSummary",
+      "description": "Compact summary statistics displayed alongside a player's cloud save slot.",
+      "type": "object",
+      "properties": {
+        "stagesCleared": {
+          "type": "integer",
+          "description": "Number of story stages cleared (0 to 12)."
+        },
+        "realmsConquered": {
+          "type": "integer",
+          "description": "Number of rival realms conquered in the current cycle (0 to 11)."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Prince progression level (1 to 99)."
+        },
+        "kingdomDay": {
+          "type": "integer",
+          "description": "Current day counter in the 3D Kingdom Builder (1 to 999999)."
+        },
+        "questsClaimed": {
+          "type": "integer",
+          "description": "Number of claimed Royal Quests (0 to 20)."
+        },
+        "bestFullRunMs": {
+          "type": "integer",
+          "description": "Optional fastest full-run completion time in milliseconds (10000 to 86400000)."
+        }
+      },
+      "required": [
+        "stagesCleared",
+        "realmsConquered",
+        "level",
+        "kingdomDay",
+        "questsClaimed"
+      ]
+    },
+    "CloudSave": {
+      "title": "CloudSave",
+      "description": "Private full campaign, kingdom, and conquest save document owned exclusively by one authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the save owner. Immutable after creation."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Save schema version (currently 4)."
+        },
+        "saveData": {
+          "type": "object",
+          "description": "Native Firestore map containing the sanitized version 4 SaveData state (no JSON strings)."
+        },
+        "summary": {
+          "type": "object",
+          "$ref": "#/entities/CloudSaveSummary",
+          "description": "Compact summary metrics for display before downloading."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save was first created. Immutable."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the most recent cloud save upload."
+        }
+      },
+      "required": [
+        "ownerId",
+        "schemaVersion",
+        "saveData",
+        "summary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SpeedrunRecord": {
+      "title": "SpeedrunRecord",
+      "description": "Publicly readable (to signed-in players) personal best full-run completion record containing no PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the runner. Immutable after creation."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9 _.'-]+$",
+          "description": "Sanitized public display title shown on the leaderboard."
+        },
+        "bestFullRunMs": {
+          "type": "integer",
+          "description": "Fastest full-run completion time in milliseconds (10000 to 86400000). Can only stay equal or decrease on update."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["standard", "ngplus"],
+          "description": "Whether the fastest recorded run was completed in Standard or New Game+."
+        },
+        "relicsFound": {
+          "type": "integer",
+          "description": "Total relics discovered (0 to 60)."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Prince progression level (1 to 99)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was first posted. Immutable."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "bestFullRunMs",
+        "mode",
+        "relicsFound",
+        "level",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmpireRanking": {
+      "title": "EmpireRanking",
+      "description": "Publicly readable (to signed-in players) empire standing calculated from stages, relics, conquered realms, and quests. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the sovereign. Immutable after creation."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9 _.'-]+$",
+          "description": "Sanitized public display title shown on the Hall of Fame."
+        },
+        "empireScore": {
+          "type": "integer",
+          "description": "Composite score across all three modes (1 to 1000000)."
+        },
+        "stagesCleared": {
+          "type": "integer",
+          "description": "Number of cleared story stages (0 to 12)."
+        },
+        "realmsConquered": {
+          "type": "integer",
+          "description": "Number of rival realms conquered in the current cycle (0 to 11)."
+        },
+        "cycle": {
+          "type": "integer",
+          "description": "Current Conquest cycle number (1 to 999)."
+        },
+        "relicsFound": {
+          "type": "integer",
+          "description": "Total relics collected (0 to 60)."
+        },
+        "questsClaimed": {
+          "type": "integer",
+          "description": "Total Royal Quests claimed (0 to 20)."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Prince progression level (1 to 99)."
+        },
+        "kingdomDay": {
+          "type": "integer",
+          "description": "Current Kingdom Builder day (1 to 999999)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ranking entry was first posted. Immutable."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ranking entry was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "empireScore",
+        "stagesCleared",
+        "realmsConquered",
+        "cycle",
+        "relicsFound",
+        "questsClaimed",
+        "level",
+        "kingdomDay",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/cloudSaves/{userId}": {
+      "schema": {
+        "$ref": "#/entities/CloudSave"
+      },
+      "description": "Single private cloud save document per authenticated user. Listing is forbidden."
+    },
+    "/speedrunRecords/{userId}": {
+      "schema": {
+        "$ref": "#/entities/SpeedrunRecord"
+      },
+      "description": "Personal best full-run speedrun record per authenticated user. Bounded list queries for signed-in players; owner-only writes and deletes."
+    },
+    "/empireRankings/{userId}": {
+      "schema": {
+        "$ref": "#/entities/EmpireRanking"
+      },
+      "description": "Empire Hall of Fame standing per authenticated user. Bounded list queries for signed-in players; owner-only writes and deletes."
+    }
+  }
+}
